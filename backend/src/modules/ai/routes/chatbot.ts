@@ -10,6 +10,7 @@ import { requirePermission } from '../../../shared/middleware/roles';
 import { aiChatLimiter, aiSpendLimiter, publicFormLimiter } from '../../../shared/middleware/rateLimiter';
 import type { AuthRequest } from '../../../shared/middleware/auth';
 import { sendMail } from '../../../shared/services/email';
+import { getSettingRow } from '../../../shared/services/settingRows';
 import { loadAIConfig, aiComplete } from '../../../modules/ai/services/aiProvider';
 import { agentCharter } from '../../../modules/agents/services/agentCharters';
 import { chatHistorySchema, conversationAccessFilters } from '../utils/chatAccess';
@@ -551,13 +552,13 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
           })()
         : Promise.resolve([]),
       topics.contact
-        ? prisma.orm.public.Setting.where({ key: 'site_contact' }).first()
+        ? getSettingRow('site_contact')
         : Promise.resolve(null),
       topics.about
-        ? prisma.orm.public.Setting.where({ key: 'site_about' }).first()
+        ? getSettingRow('site_about')
         : Promise.resolve(null),
       topics.booking
-        ? prisma.orm.public.Setting.where({ key: 'site_booking' }).first()
+        ? getSettingRow('site_booking')
         : Promise.resolve(null)
     ]);
 
@@ -924,7 +925,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         if (shouldEscalateToHuman(message)) {
           let contactInfo = internalContext.contact;
           if (!contactInfo) {
-            const contactSetting = await prisma.orm.public.Setting.where({ key: 'site_contact' }).first();
+            const contactSetting = await getSettingRow('site_contact');
             contactInfo = contactSetting?.value ?? null;
           }
           const handoffMessage = buildHandoffMessage(contactInfo);

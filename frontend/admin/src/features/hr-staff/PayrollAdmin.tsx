@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass } from '@/components';
+import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass, confirmAction } from '@/components';
 import { apiFetch } from '@/lib/adminApi';
 import { Badge } from '@/lib/Badge';
 import { Modal } from '@/lib/Modal';
@@ -247,7 +247,7 @@ export function PayrollAdmin() {
   };
 
   const remove = async (r: Payslip) => {
-    if (!window.confirm(`Delete payslip for ${r.period}?`)) return;
+    if (!(await confirmAction(`Delete payslip for ${r.period}?`))) return;
     setBusy(true);
     try {
       await apiFetch(`/v1/payroll/admin/${r.id}`, { method: 'DELETE' });
@@ -351,7 +351,7 @@ export function PayrollAdmin() {
   };
 
   const removeStructure = async (s: SalaryStructure) => {
-    if (!window.confirm(`Delete salary structure for ${empName(s.employee)}?`)) return;
+    if (!(await confirmAction(`Delete salary structure for ${empName(s.employee)}?`))) return;
     setBusy(true);
     try {
       await apiFetch(`/v1/payroll/admin/structures/${encodeURIComponent(s.employeeId)}`, { method: 'DELETE' });
@@ -408,7 +408,7 @@ export function PayrollAdmin() {
           </div>
         }
       />
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-[var(--danger-fg)]">{error}</p>}
       {notice && <p className="text-sm text-[var(--text-secondary)]">{notice}</p>}
 
       {runs.length > 0 && (

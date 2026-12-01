@@ -85,7 +85,7 @@ function IntegrationEndpoints() {
       </div>
       {show ? (
         <div className="mt-4">
-          {error ? <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
+          {error ? <div className="mb-3 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-sm text-[var(--danger-fg)]">{error}</div> : null}
           {data ? (
             <>
               <div className="mb-3 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-3 text-xs">
@@ -229,7 +229,7 @@ export function WebhookInbox() {
         </div>
       </Card>
 
-      {error ? <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
+      {error ? <div className="mb-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-sm text-[var(--danger-fg)]">{error}</div> : null}
       {loading ? <Spinner /> : null}
 
       {!loading && events.length === 0 ? (
@@ -295,7 +295,7 @@ export function WebhookInbox() {
                               <div><span className="text-[var(--text-muted)]">Connection: </span><span className="font-mono">{event.connectionId ?? '—'}</span></div>
                               <div><span className="text-[var(--text-muted)]">Processed: </span>{event.processedAt ? new Date(event.processedAt).toLocaleString() : '—'}</div>
                               {event.error ? (
-                                <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-amber-800">{event.error}</div>
+                                <div className="rounded-lg border border-[var(--warning-border)] bg-[var(--warning-bg)] p-2 text-[var(--warning-fg)]">{event.error}</div>
                               ) : null}
                             </div>
                           </div>

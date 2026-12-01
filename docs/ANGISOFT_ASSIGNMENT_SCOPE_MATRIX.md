@@ -89,4 +89,4 @@ Granting `products.update_assigned` without an assignment row yields **zero edit
 4. ~~No centralized `assertAssigned()`~~ **CLOSED** — `checkAssigned` / `isAssigned` / `assertAssigned` are centralized in `effectivePermissions.ts` with typed denial reasons; `assignmentScope.spec.ts` covers 10 permission/assignment cases.
 5. ~~`ServiceTeamMember` / `services.update_assigned` unmodeled~~ **CLOSED (code)** — additive migration `20261123050000_add_assignment_scope_models` is on disk but not applied live.
 6. ~~No review-queue assignment~~ **CLOSED (code)** — `TestimonialReviewAssignment` + `reviews.moderate_assigned`; migration still owner-gated.
-7. **PRODUCTION BLOCKER** — the live `Permission` table has 16 legacy keys vs 213 in code; seed not applied (see `PRODUCTION_READINESS.md`).
+7. **CLOSED (D1 live)** — the live `Permission` table went from 16 legacy keys to **227 rows** (213 canonical + 14 retained aliases), grants 53 → 663 ([D1 production bundle](evidence/2026-11-29-D1-production/manifest.json)); see `PRODUCTION_READINESS.md`. Items 5–6 migrations remain local-only (not covered by D1).

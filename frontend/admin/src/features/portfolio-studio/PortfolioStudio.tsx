@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { LuChevronDown, LuChevronUp, LuExternalLink, LuTrash2, LuX } from 'react-icons/lu';
 import { apiFetch } from '@/lib/adminApi';
 import { Badge } from '@/lib/Badge';
 import { useEffectiveAccess } from '@/lib/permissions';
@@ -357,14 +358,14 @@ export function PortfolioStudio() {
           <>
             {config?.published ? <Badge tone="green">Live</Badge> : <Badge tone="slate">Draft</Badge>}
             <a href={publicUrl} target="_blank" rel="noreferrer" className="text-sm text-[var(--color-primary)] hover:underline">
-              View public profile ↗
+              View public profile <LuExternalLink className="inline size-3.5" aria-hidden="true" />
             </a>
           </>
         }
       />
 
-      {error ? <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
-      {notice ? <div className="mb-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">{notice}</div> : null}
+      {error ? <div className="mb-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-sm text-[var(--danger-fg)]">{error}</div> : null}
+      {notice ? <div className="mb-4 rounded-lg border border-[var(--success-border)] bg-[var(--success-bg)] p-3 text-sm text-[var(--success-fg)]">{notice}</div> : null}
 
       {!config && !dirty ? (
         <Card>
@@ -397,7 +398,7 @@ export function PortfolioStudio() {
                     onClick={() => move(i, -1)}
                     className="px-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30"
                   >
-                    ▲
+                    <LuChevronUp className="size-4" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -406,7 +407,7 @@ export function PortfolioStudio() {
                     onClick={() => move(i, 1)}
                     className="px-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30"
                   >
-                    ▼
+                    <LuChevronDown className="size-4" aria-hidden="true" />
                   </button>
                 </div>
                 <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
@@ -540,7 +541,7 @@ export function PortfolioStudio() {
                           className={`${inputClass} flex-1 !py-1 text-xs`}
                         />
                         <Button variant="ghost" className="!px-2 text-xs" onClick={() => setTestimonials(testimonials.filter((_, j) => j !== i))}>
-                          ✕
+                          <LuX className="size-4" aria-label="Remove" />
                         </Button>
                       </div>
                     </li>
@@ -605,7 +606,7 @@ export function PortfolioStudio() {
                           className={`${inputClass} flex-1 !py-1 text-xs`}
                         />
                         <Button variant="ghost" className="!px-2 text-xs" onClick={() => setFeaturedWork(featuredWork.filter((_, j) => j !== i))}>
-                          ✕
+                          <LuX className="size-4" aria-label="Remove" />
                         </Button>
                       </div>
                     </li>
@@ -663,7 +664,7 @@ export function PortfolioStudio() {
                       ))}
                       <div className="flex justify-end">
                         <Button variant="ghost" className="!px-2 text-xs" onClick={() => setCaseStudies(caseStudies.filter((_, j) => j !== i))}>
-                          ✕ Remove
+                          <LuTrash2 className="size-3.5" aria-hidden="true" /> Remove
                         </Button>
                       </div>
                     </li>
@@ -717,7 +718,7 @@ export function PortfolioStudio() {
                           className={`${inputClass} flex-1 !py-1 text-xs`}
                         />
                         <Button variant="ghost" className="!px-2 text-xs" onClick={() => setCertifications(certifications.filter((_, j) => j !== i))}>
-                          ✕
+                          <LuX className="size-4" aria-label="Remove" />
                         </Button>
                       </div>
                     </li>

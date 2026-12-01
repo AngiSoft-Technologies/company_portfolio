@@ -107,7 +107,7 @@ export function LeaveRequestsAdmin() {
           </div>
         }
       />
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-[var(--danger-fg)]">{error}</p>}
       <Card className="p-4">
         {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title="No leave requests" /> : (
           <Table<LeaveRow>

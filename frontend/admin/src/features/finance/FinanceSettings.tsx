@@ -51,7 +51,7 @@ export default function FinanceSettings() {
                   <p className="mt-1 text-xs text-[var(--text-muted)]">Default region: {String(provider.defaultFor)}</p>
                 ) : null}
                 {provider.unavailableReason ? (
-                  <p className="mt-1 text-xs text-amber-700">{String(provider.unavailableReason)}</p>
+                  <p className="mt-1 text-xs text-[var(--warning-fg)]">{String(provider.unavailableReason)}</p>
                 ) : null}
                 <div className="mt-2 flex flex-wrap gap-2">
                   {providerActions.map((action) => (
@@ -127,7 +127,7 @@ export default function FinanceSettings() {
             <Button variant="outline" onClick={() => void audit.reload()} disabled={audit.loading}>Apply</Button>
           </div>
         </div>
-        {audit.error ? <p className="mb-2 text-sm text-red-600">{audit.error}</p> : null}
+        {audit.error ? <p className="mb-2 text-sm text-[var(--danger-fg)]">{audit.error}</p> : null}
         {auditRows.length === 0 ? <p className="py-6 text-center text-sm text-[var(--text-muted)]">No audit entries.</p> : (
           <Table<ApiRow>
             columns={[

@@ -110,8 +110,8 @@ export function FileUploadManager() {
           <div
             className={`mt-3 rounded-lg border p-3 text-sm ${
               message.kind === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                : 'border-red-200 bg-red-50 text-red-700'
+                ? 'border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success-fg)]'
+                : 'border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-fg)]'
             }`}
           >
             {message.text}
@@ -121,7 +121,7 @@ export function FileUploadManager() {
 
       {loading ? <Spinner /> : null}
       {!loading && (error || deletingId) ? (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
+        <div className="mb-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 text-sm text-[var(--danger-fg)]">{error}</div>
       ) : null}
 
       {!loading && rows.length === 0 ? (

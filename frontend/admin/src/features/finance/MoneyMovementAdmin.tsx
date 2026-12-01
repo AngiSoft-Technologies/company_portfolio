@@ -136,7 +136,7 @@ export default function MoneyMovementAdmin() {
 
       {!canInitiate ? (
         <Card>
-          <p className="text-sm text-amber-700">
+          <p className="text-sm text-[var(--warning-fg)]">
             You have read-only access to money movement. Initiating payouts, refunds and reversals requires the
             <code> payments.reconcile</code> permission — the server enforces this on every request.
           </p>
@@ -150,7 +150,7 @@ export default function MoneyMovementAdmin() {
             {catalogue.available} of {catalogue.total} transaction types are available on this deployment.
           </p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {catalogue.flows.map((flow) => (
+            {(catalogue.flows ?? []).map((flow) => (
               <div key={flow} className="rounded-lg border border-[var(--border)] p-3">
                 <div className="text-xs uppercase tracking-wide text-[var(--text-muted)]">{flow}</div>
                 <div className="text-xl font-bold">{catalogue.byFlow[flow] || 0}</div>
@@ -161,13 +161,13 @@ export default function MoneyMovementAdmin() {
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[var(--text-muted)]"><th className="py-2">Type</th><th>Flow</th><th>Provider</th><th>Region</th><th>Status</th></tr></thead>
               <tbody>
-                {catalogue.types.map((t) => (
+                {(catalogue.types ?? []).map((t) => (
                   <tr key={t.id} className="border-t border-[var(--border)]" title={t.description}>
                     <td className="py-2 font-medium">{t.label}</td>
                     <td>{t.flow}</td>
                     <td>{t.provider}</td>
                     <td>{t.region}</td>
-                    <td>{t.available ? <span className="text-green-600">Available</span> : <span className="text-amber-600" title={t.reason}>Not configured</span>}</td>
+                    <td>{t.available ? <span className="text-[var(--success-fg)]">Available</span> : <span className="text-[var(--warning-fg)]" title={t.reason}>Not configured</span>}</td>
                   </tr>
                 ))}
               </tbody>

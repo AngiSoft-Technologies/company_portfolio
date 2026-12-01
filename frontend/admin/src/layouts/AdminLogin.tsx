@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LuChartNoAxesCombined, LuBellRing, LuShieldCheck, LuCircleAlert, LuMail, LuLockKeyhole, LuEye, LuEyeOff, LuLoaderCircle, LuLogIn } from 'react-icons/lu';
 import { useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
@@ -287,35 +288,64 @@ export function AdminLogin() {
         : 'Verification code';
 
   return (
-    <div
-      className="flex min-h-screen items-center justify-center px-4 py-10"
-      style={{
-        color: 'var(--text-primary)',
-        backgroundImage: `linear-gradient(135deg, color-mix(in srgb, var(--bg-primary) 92%, transparent), color-mix(in srgb, var(--color-primary-dark) 62%, transparent)), url(${BRAND_ASSETS.wallpaper})`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundAttachment: 'fixed',
-      }}
-    >
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <img
-            src={BRAND_ASSETS.logo}
-            alt="AngiSoft Technologies"
-            className="h-14 w-auto object-contain drop-shadow-lg"
-          />
-          <h1 className="mt-5 text-xl font-semibold" style={{ fontFamily: 'var(--font-display)' }}>
-            Admin Control Center
+    <div className="grid min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+      {/* Brand panel — always dark so the real (dark-background) wordmark reads correctly. */}
+      <aside
+        className="relative hidden overflow-hidden bg-[#07142B] text-white lg:flex lg:flex-col lg:justify-between lg:p-12 xl:p-16"
+        style={{
+          backgroundImage: `linear-gradient(160deg, rgba(7,20,43,0.97) 0%, rgba(7,24,80,0.93) 55%, rgba(6,19,36,0.98) 100%), url(${BRAND_ASSETS.wallpaper})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+        }}
+      >
+        <img src="/brand/wordmark-dark-560.png" alt="AngiSoft Technologies" width={280} height={83} className="h-auto w-64 object-contain" />
+        <div className="max-w-md">
+          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#18D8FF]">Executive Command Center</p>
+          <h2 className="mt-3 text-balance text-4xl font-semibold leading-tight tracking-tight">
+            Run the whole company from one place.
+          </h2>
+          <p className="mt-4 text-pretty text-base text-white/70">
+            Revenue, pipeline, delivery, people and communications — live, prioritised and ready for a decision.
+          </p>
+          <ul className="mt-8 space-y-4">
+            {[
+              [LuChartNoAxesCombined, 'Real-time business intelligence', 'KPIs, trends and forecasts across every department.'],
+              [LuBellRing, 'Attention, not noise', 'Overdue invoices, at-risk projects and pending approvals surface automatically.'],
+              [LuShieldCheck, 'Enterprise-grade security', 'Passkeys, multi-factor sign-in and full audit trails.'],
+            ].map(([Icon, title, body]) => {
+              const I = Icon as typeof LuShieldCheck;
+              return (
+                <li key={String(title)} className="flex gap-3.5">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10">
+                    <I className="size-5 text-[#18D8FF]" aria-hidden="true" />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-semibold">{String(title)}</span>
+                    <span className="block text-sm text-white/65">{String(body)}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        <p className="text-xs text-white/50">© {new Date().getFullYear()} AngiSoft Technologies · Innovate · Build · Empower</p>
+      </aside>
+
+      <main className="flex items-center justify-center px-4 py-10 sm:px-8">
+      <div className="w-full max-w-[400px]">
+        <div className="mb-8">
+          <img src="/brand/symbol-160.png" alt="AngiSoft" width={48} height={48} className="size-12 object-contain lg:hidden" />
+          <h1 className="mt-4 text-2xl font-semibold tracking-tight lg:mt-0" style={{ fontFamily: 'var(--font-display)' }}>
+            Welcome back
           </h1>
-          <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-            Sign in to the AngiSoft digital headquarters
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            Sign in to the AngiSoft admin control center
           </p>
         </div>
 
         <form
           onSubmit={loginTicket || setupTicket ? (e) => e.preventDefault() : submit}
-          className="rounded-2xl border p-6 shadow-md"
-          style={{ background: 'var(--surface)', borderColor: 'var(--border)', boxShadow: 'var(--elevation-lg)' }}
+          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[0_24px_60px_-28px_rgb(var(--shadow-color)/0.35)] sm:p-7"
         >
           {error && (
             <div
@@ -327,7 +357,7 @@ export function AdminLogin() {
               }}
               role="alert"
             >
-              {error}
+              <span className="flex items-start gap-2"><LuCircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{error}</span>
             </div>
           )}
 
@@ -480,36 +510,40 @@ export function AdminLogin() {
           ) : !loginTicket ? (
             <>
               <label className="block">
-                <span className="mb-1 block text-sm font-medium">Email</span>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoComplete="username"
-                  required
-                  className={fieldClass}
-                />
+                <span className="mb-1.5 block text-sm font-medium">Work email</span>
+                <span className="relative block">
+                  <LuMail className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--text-muted)]" aria-hidden="true" />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="username"
+                    placeholder="you@angisoft.co.ke"
+                    required
+                    className={`${fieldClass} pl-9`}
+                  />
+                </span>
               </label>
 
               <label className="mt-4 block">
-                <span className="mb-1 block text-sm font-medium">Password</span>
+                <span className="mb-1.5 block text-sm font-medium">Password</span>
                 <span className="relative block">
+                  <LuLockKeyhole className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--text-muted)]" aria-hidden="true" />
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="current-password"
                     required
-                    className={`${fieldClass} pr-16`}
+                    className={`${fieldClass} pl-9 pr-12`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((value) => !value)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute inset-y-0 right-2 px-2 text-xs font-medium"
-                    style={{ color: 'var(--text-muted)' }}
+                    className="absolute inset-y-0 right-1 flex w-10 items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
-                    {showPassword ? 'Hide' : 'Show'}
+                    {showPassword ? <LuEyeOff className="size-4" aria-hidden="true" /> : <LuEye className="size-4" aria-hidden="true" />}
                   </button>
                 </span>
               </label>
@@ -527,10 +561,13 @@ export function AdminLogin() {
               <button
                 type="submit"
                 disabled={loading}
-                className="mt-6 w-full rounded-lg px-4 py-2.5 text-sm font-semibold text-[var(--color-white)] transition-opacity disabled:opacity-60"
+                className="mt-6 min-h-11 w-full rounded-lg px-4 py-2.5 text-sm font-semibold text-[var(--color-white)] shadow-sm transition-[filter,opacity] hover:brightness-110 disabled:opacity-60"
                 style={{ background: 'var(--color-primary)' }}
               >
-                {loading ? 'Checking…' : 'Continue'}
+                <span className="inline-flex items-center justify-center gap-2">
+                  {loading ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <LuLogIn className="size-4" aria-hidden="true" />}
+                  {loading ? 'Checking…' : 'Sign in'}
+                </span>
               </button>
             </>
           ) : (
@@ -632,10 +669,11 @@ export function AdminLogin() {
           )}
         </form>
 
-        <p className="mt-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-          AngiSoft Technologies · Staff access only
+        <p className="mt-6 flex items-center justify-center gap-1.5 text-center text-xs text-[var(--text-muted)]">
+          <LuShieldCheck className="size-3.5" aria-hidden="true" /> Staff access only · Protected by MFA and passkeys
         </p>
       </div>
+      </main>
     </div>
   );
 }

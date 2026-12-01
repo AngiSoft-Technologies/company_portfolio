@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { LuArrowRight } from 'react-icons/lu';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '@/lib/adminApi';
 import { useEffectiveAccess } from '@/lib/permissions';
@@ -66,13 +67,13 @@ export default function WhatsAppAdmin() {
         <CapabilityBadge label="Manage templates" state={can('communications.whatsapp.manage_templates')} />
       </div>
 
-      <Card className="border-amber-300">
+      <Card className="border-[var(--warning-border)]">
         <h2 className="font-semibold">24-hour customer-service window</h2>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
           Free-form replies are only valid for 24 hours after the contact&apos;s last inbound message. Outside that window,
           send an approved template. The inbox marks each conversation with its current window state.
         </p>
-        <Button variant="ghost" className="mt-2" onClick={() => navigate('/communications/inbox')}>Open WhatsApp inbox →</Button>
+        <Button variant="ghost" className="mt-2" onClick={() => navigate('/communications/inbox')} icon={LuArrowRight}>Open WhatsApp inbox</Button>
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -114,7 +115,7 @@ export default function WhatsAppAdmin() {
               rows={whatsappTemplates.slice(0, 20)}
             />
           ) : null}
-          <Button variant="ghost" className="mt-2" onClick={() => navigate('/communications/templates')}>Manage all templates →</Button>
+          <Button variant="ghost" className="mt-2" onClick={() => navigate('/communications/templates')} icon={LuArrowRight}>Manage all templates</Button>
         </Card>
       </div>
 

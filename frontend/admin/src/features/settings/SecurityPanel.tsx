@@ -210,7 +210,7 @@ export function SecurityPanel() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="mb-3 text-base font-semibold">Active factors</h2>
-          {!data?.enrolled.length && !data?.legacyTotp ? (
+          {!data?.enrolled?.length && !data?.legacyTotp ? (
             <p className="text-sm text-[var(--text-muted)]">No MFA factor is enrolled yet. Add one below.</p>
           ) : (
             <ul className="divide-y divide-[var(--border-light)]">
@@ -220,7 +220,7 @@ export function SecurityPanel() {
                   <Badge tone="amber">Active</Badge>
                 </li>
               )}
-              {data?.enrolled.map((method) => (
+              {(data?.enrolled ?? []).map((method) => (
                 <li key={method.id} className="flex items-center justify-between gap-3 py-3">
                   <div>
                     <p className="text-sm font-medium">{method.label || method.type}</p>
@@ -256,7 +256,7 @@ export function SecurityPanel() {
         <Card>
           <h2 className="mb-3 text-base font-semibold">Add a factor</h2>
           <div className="space-y-2">
-            {data?.available.map((factor) => (
+            {(data?.available ?? []).map((factor) => (
               <div key={factor.type} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-light)] px-3 py-2">
                 <div>
                   <p className="text-sm font-medium">{factor.label}</p>

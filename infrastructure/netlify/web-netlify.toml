@@ -11,6 +11,7 @@
   # Netlify UI env vars override this file — keep it unset there too.
   VITE_CDN_BASE_URL = "https://cdn1.angisoft.co.ke/company-portfolio"
   VITE_SOCKET_URL = "https://api.angisoft.co.ke"
+  VITE_SOCKET_PATH = "/api/socket-io/socket.io"
 
 [functions]
   node_bundler = "esbuild"

@@ -265,7 +265,7 @@ function CatalogReadiness({ data, loading, error }: { data: unknown; loading: bo
     <div className="mt-5 border-t border-[var(--border)] pt-4">
       <h4 className="mb-2 text-sm font-semibold">Catalog &amp; commerce readiness</h4>
       {loading ? <p className="text-xs text-[var(--text-muted)]">Checking feed…</p> : null}
-      {error ? <p className="text-xs text-red-600">{error}</p> : null}
+      {error ? <p className="text-xs text-[var(--danger-fg)]">{error}</p> : null}
       <div className="grid gap-3 sm:grid-cols-3">
         <CapabilityBadge label="Catalog ID configured" state={root.catalogIdConfigured === true} />
         <CapabilityBadge label="Feed URL configured" state={root.feedUrlConfigured === true} />
@@ -278,7 +278,7 @@ function CatalogReadiness({ data, loading, error }: { data: unknown; loading: bo
       {root.feedUrl ? <p className="mt-1 text-xs text-[var(--text-secondary)]">Feed URL: <code>{flagText(root.feedUrl)}</code></p> : null}
       {gaps.length > 0 ? (
         <ul className="mt-2 space-y-1">
-          {gaps.map((gap) => <li key={gap} className="text-xs text-amber-700">• {gap}</li>)}
+          {gaps.map((gap) => <li key={gap} className="text-xs text-[var(--warning-fg)]">• {gap}</li>)}
         </ul>
       ) : (
         <p className="mt-2 text-xs text-[var(--text-muted)]">No readiness gaps reported.</p>
@@ -540,7 +540,7 @@ export default function MetaCommandCenter() {
           </Button>
         </div>
         {capabilities.loading ? <p className="text-sm text-[var(--text-muted)]">Loading capabilities…</p> : null}
-        {capabilities.error ? <p className="mb-2 text-sm text-red-600">{capabilities.error}</p> : null}
+        {capabilities.error ? <p className="mb-2 text-sm text-[var(--danger-fg)]">{capabilities.error}</p> : null}
         <Table<CapabilityRow>
           columns={[
             { key: 'operation', header: 'Operation', render: (row) => <span className="font-medium">{row.operation}</span> },
@@ -607,9 +607,9 @@ export default function MetaCommandCenter() {
           <Button onClick={() => void runRead()} disabled={reading || !readOperation}>
             {reading ? 'Reading…' : 'Run read'}
           </Button>
-          {operations.error ? <span className="text-xs text-red-600">{operations.error}</span> : null}
+          {operations.error ? <span className="text-xs text-[var(--danger-fg)]">{operations.error}</span> : null}
         </div>
-        {readError ? <p className="mt-3 text-sm text-red-600">{readError}</p> : null}
+        {readError ? <p className="mt-3 text-sm text-[var(--danger-fg)]">{readError}</p> : null}
         {readResult !== null ? <JsonPreview label="Read result" value={readResult} /> : null}
       </Card>
 
@@ -645,7 +645,7 @@ export default function MetaCommandCenter() {
           <Button variant="outline" onClick={() => void toolsResource.reload()}>
             {toolsResource.loading ? 'Loading…' : 'Refresh tools'}
           </Button>
-          {toolsResource.error ? <span className="text-sm text-red-600">{toolsResource.error}</span> : null}
+          {toolsResource.error ? <span className="text-sm text-[var(--danger-fg)]">{toolsResource.error}</span> : null}
           {!toolsResource.loading && !toolsResource.error && tools.length === 0 ? (
             <span className="text-xs text-[var(--text-muted)]">No read-only tools advertised.</span>
           ) : null}
@@ -681,7 +681,7 @@ export default function MetaCommandCenter() {
             </p>
           ) : null}
         </div>
-        {mcpError ? <p className="mt-3 text-sm text-red-600">{mcpError}</p> : null}
+        {mcpError ? <p className="mt-3 text-sm text-[var(--danger-fg)]">{mcpError}</p> : null}
         {mcpResult !== null ? <JsonPreview label="Tool result" value={mcpResult} /> : null}
       </Card>
 
@@ -802,7 +802,7 @@ export default function MetaCommandCenter() {
                 {writing ? 'Submitting…' : `Run ${writeAction}`}
               </Button>
             </div>
-            {writeError ? <p className="mt-3 text-sm text-red-600">{writeError}</p> : null}
+            {writeError ? <p className="mt-3 text-sm text-[var(--danger-fg)]">{writeError}</p> : null}
             {writeResult !== null ? <JsonPreview label="Action result" value={writeResult} /> : null}
           </>
         )}

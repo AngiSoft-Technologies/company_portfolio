@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { useCrud, Card, Spinner, EmptyState, PageHeader, Button, Table, Field, inputClass, type CrudConfig } from '@/components';
+import { useCrud, Card, Spinner, EmptyState, PageHeader, Button, Table, Field, inputClass, type CrudConfig, confirmAction } from '@/components';
 import { truncate, StatusBadge, ModalShell, saveJson, SaveStatus } from './shared';
 
 interface Row {
@@ -21,7 +21,7 @@ export function TestimonialsAdmin() {
   const [editing, setEditing] = useState<Row | null>(null);
 
   const handleDelete = (r: Row) => {
-    if (window.confirm(`Delete testimonial from "${r.name || r.id}"?`)) void remove(String(r.id));
+    void confirmAction(`Delete testimonial from "${r.name || r.id}"?`).then((ok) => { if (ok) void remove(String(r.id)); });
   };
 
   return (
@@ -35,7 +35,7 @@ export function TestimonialsAdmin() {
         <Spinner />
       ) : error ? (
         <Card>
-          <p className="text-sm text-red-600">{error}</p>
+          <p className="text-sm text-[var(--danger-fg)]">{error}</p>
         </Card>
       ) : rows.length === 0 ? (
         <EmptyState />

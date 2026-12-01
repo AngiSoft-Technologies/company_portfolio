@@ -217,6 +217,26 @@ async function cycle(): Promise<void> {
 }
 
 /**
+ * Run exactly one agent-runtime cycle, using the same leadership lock as the
+ * continuous loop. This is the entry point for Vercel Schedules: the function
+ * invocation is stateless, so it must acquire, heartbeat and release the lock
+ * within the invocation instead of keeping a leader for its lifetime.
+ */
+export async function runAgentRuntimeOnce(): Promise<{ executed: boolean; reason?: string }> {
+    if (inFlight) return { executed: false, reason: 'cycle_in_flight' };
+    if (!(await acquireRuntimeLock())) return { executed: false, reason: 'standby' };
+
+    const stopHeartbeat = startLockHeartbeat();
+    try {
+        await cycle();
+        return { executed: true };
+    } finally {
+        stopHeartbeat();
+        await releaseRuntimeLock();
+    }
+}
+
+/**
  * Start the continuous agent runtime. Polls every AGENT_POLL_MS (default
  * 1s, floor 100ms) forever; only the Redis-lock holder actually works —
  * other machines standby and take over within ~30s if it dies.

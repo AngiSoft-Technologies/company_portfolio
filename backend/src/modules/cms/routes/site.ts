@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import type { Db } from '../../../db';
-import { ts, newId } from '../../../prisma/db';
+import { newId } from '../../../prisma/db';
 import { requireAuth, AuthRequest } from '../../../shared/middleware/auth';
 import { requireAccess } from '../../../shared/middleware/roles';
+import { getSettingRow, writeSettingRow } from '../../../shared/services/settingRows';
 import { storedDocumentSchema, LEGAL_SETTING_KEYS } from './legal';
 
 const SITE_SECTIONS = [
@@ -36,18 +37,12 @@ export default function siteRouter(prisma: Db) {
     const router = Router();
 
     const getSetting = async (key: string) => {
-        const setting = await prisma.orm.public.Setting.where({ key }).first();
+        const setting = await getSettingRow(key);
         return setting?.value ?? null;
     };
 
     const upsertSetting = async (key: string, value: any, req: AuthRequest) => {
-        const setting = await prisma.transaction(async (tx) => {
-            const existing = await tx.orm.public.Setting.where({ key }).first();
-            if (existing) {
-                return tx.orm.public.Setting.where({ key }).update({ value });
-            }
-            return tx.orm.public.Setting.create({ key, value, updatedAt: ts() });
-        });
+        const setting = await writeSettingRow(key, value);
 
         await prisma.orm.public.AuditLog.create({
             id: newId(),

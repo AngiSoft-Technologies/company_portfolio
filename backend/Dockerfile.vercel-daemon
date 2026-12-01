@@ -1,0 +1,38 @@
+# Vercel Daemon image for the long-running worker/agent-runtime process.
+#
+# The pushed image must stay small: Vercel's registry rejects very large blob
+# uploads with 408 Request Timeout. Build TypeScript in a full-dev stage, then
+# install only production dependencies in a clean runtime stage.
+
+FROM node:24-alpine AS builder
+
+WORKDIR /app
+RUN apk add --no-cache openssl
+
+COPY package.json package-lock.json ./
+RUN npm ci --include=dev
+
+COPY tsconfig.json ./
+COPY prisma.config.ts ./
+COPY prisma ./prisma
+COPY src ./src
+
+RUN npm run build
+
+FROM node:24-alpine AS runtime
+
+WORKDIR /app
+RUN apk add --no-cache openssl
+
+ENV NODE_ENV=production
+ENV LIVENESS_PORT=1234
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+# Compiled app + committed Prisma 8 contract artifacts (copied by tsc).
+COPY --from=builder /app/dist ./dist
+
+EXPOSE 1234
+
+CMD ["node", "dist/vercelDaemon.js"]

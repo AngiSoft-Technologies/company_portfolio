@@ -1,3 +1,5 @@
+import type { IconType } from 'react-icons';
+import { LuPackage, LuFolderKanban, LuCalendarCheck, LuMessagesSquare, LuContact, LuNewspaper, LuTarget, LuLifeBuoy, LuGraduationCap, LuWallet, LuChartColumn, LuLayoutGrid } from 'react-icons/lu';
 import type { AssignmentCounts } from '@/lib/permissions';
 
 export type CountKey = keyof AssignmentCounts;
@@ -6,6 +8,7 @@ export type WidgetSlice = 'projects' | 'bookings' | 'posts' | 'leads';
 
 export interface WidgetMeta {
   label: string;
+  icon?: IconType;
   help: string;
   to: string;
   cta: string;
@@ -27,6 +30,7 @@ export interface WidgetMeta {
  */
 export const WIDGET_META: Record<string, WidgetMeta> = {
   'my-products': {
+    icon: LuPackage,
     label: 'My Products',
     help: 'Products you are on the team of.',
     to: '/products',
@@ -36,6 +40,7 @@ export const WIDGET_META: Record<string, WidgetMeta> = {
     noun: 'product',
   },
   'my-projects': {
+    icon: LuFolderKanban,
     label: 'My Projects',
     help: 'Delivery work assigned to you.',
     to: '/projects',
@@ -46,6 +51,7 @@ export const WIDGET_META: Record<string, WidgetMeta> = {
     slice: 'projects',
   },
   'assigned-bookings': {
+    icon: LuCalendarCheck,
     label: 'Assigned Bookings',
     help: 'Consultations and jobs you own.',
     to: '/bookings',
@@ -56,6 +62,7 @@ export const WIDGET_META: Record<string, WidgetMeta> = {
     slice: 'bookings',
   },
   'customer-messages': {
+    icon: LuMessagesSquare,
     label: 'Customer Messages',
     help: 'Conversations on your bookings.',
     to: '/bookings',
@@ -63,6 +70,7 @@ export const WIDGET_META: Record<string, WidgetMeta> = {
     slice: 'bookings',
   },
   'assigned-enquiries': {
+    icon: LuContact,
     label: 'Assigned Enquiries',
     help: 'Inbound enquiries routed to you.',
     to: '/contacts',
@@ -72,6 +80,7 @@ export const WIDGET_META: Record<string, WidgetMeta> = {
     noun: 'enquiry',
   },
   'my-publications': {
+    icon: LuNewspaper,
     label: 'My Publications',
     help: 'Blog posts and staff publications you authored.',
     to: '/blogs',
@@ -82,6 +91,7 @@ export const WIDGET_META: Record<string, WidgetMeta> = {
     slice: 'posts',
   },
   'lead-pipeline': {
+    icon: LuTarget,
     label: 'Lead Pipeline',
     help: 'Marketing and sales leads.',
     to: '/opportunities',
@@ -89,24 +99,28 @@ export const WIDGET_META: Record<string, WidgetMeta> = {
     slice: 'leads',
   },
   'support-inbox': {
+    icon: LuLifeBuoy,
     label: 'Support Inbox',
     help: 'Support tickets raised by staff and clients.',
     to: '/support-tickets',
     cta: 'Open support inbox',
   },
   'careers-applications': {
+    icon: LuGraduationCap,
     label: 'Job Applications',
     help: 'Candidates who applied to your postings.',
     to: '/careers',
     cta: 'View applications',
   },
   'revenue-overview': {
+    icon: LuWallet,
     label: 'Revenue Overview',
     help: 'Payments, wallets and payouts.',
     to: '/payments',
     cta: 'Open payments',
   },
   analytics: {
+    icon: LuChartColumn,
     label: 'Analytics',
     help: 'Cross-department dashboard summary.',
     to: '/reports',
@@ -116,7 +130,7 @@ export const WIDGET_META: Record<string, WidgetMeta> = {
 };
 
 export function widgetMeta(id: string): WidgetMeta {
-  return WIDGET_META[id] ?? { label: id, help: '', to: '/', cta: 'Open' };
+  return WIDGET_META[id] ?? { label: id, icon: LuLayoutGrid, help: '', to: '/', cta: 'Open' };
 }
 
 export function widgetCount(id: string, counts?: AssignmentCounts): number | undefined {

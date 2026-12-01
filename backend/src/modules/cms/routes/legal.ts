@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import db, { type Db } from '../../../db';
+import { getSettingRow } from '../../../shared/services/settingRows';
 
 /**
  * Public legal copy (`GET /v1/legal/:key`).
@@ -442,9 +443,7 @@ export default function legalRouter(prisma: Db = db) {
     }
 
     try {
-      const setting = await prisma.orm.public.Setting
-        .where({ key: LEGAL_SETTING_KEYS[key as LegalKey] })
-        .first();
+      const setting = await getSettingRow(LEGAL_SETTING_KEYS[key as LegalKey]);
       return res.json(resolveLegalDocument(key as LegalKey, setting?.value));
     } catch {
       // Legal copy must stay readable even when CMS storage is unavailable.

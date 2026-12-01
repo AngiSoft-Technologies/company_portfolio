@@ -45,7 +45,7 @@ App roles seeded by `backend/prisma/seed.ts:134-141`: `SUPER_ADMIN`, `ADMIN`, `M
 
 ## Caveats / open issues
 
-1. **Manual key map drift — CLOSED.** `backend/prisma/seed-professional.ts:14,17-34` imports `PERMISSIONS` from the canonical registry and derives `K` at compile time via mapped types plus `Object.fromEntries`; renamed keys need no seed edit. **No code gap remains** (the live seed itself is still approval-gated, see item 2).
-2. **Permission seed not applied in production** — the live `Permission` table has 16 legacy keys vs 213 in code (main-session Neon MCP check, 2026-11-23). Until `npx prisma db seed` runs, position bundles that reference canonical keys resolve only through aliases or not at all. **Open production blocker.**
+1. **Manual key map drift — CLOSED.** `backend/prisma/seed-professional.ts:14,17-34` imports `PERMISSIONS` from the canonical registry and derives `K` at compile time via mapped types plus `Object.fromEntries`; renamed keys need no seed edit. **No code gap remains**; the live registry seed is now applied (item 2).
+2. **Permission seed applied in production (D1)** — 16 legacy keys → **227 rows** (213 canonical + 14 retained aliases), grants 53 → 663. Position bundles referencing canonical keys are now granted in production; legacy aliases remain for backwards compatibility. Evidence: [D1 production bundle](evidence/2026-11-29-D1-production/manifest.json).
 3. **Unseeded roles from the old architecture** — Sales Engineer, DevOps Engineer, Cybersecurity Specialist, HR Business Partner, Recruiter, Payroll Administrator, Learning & Development, Finance Manager, Accountant, Legal Counsel, Office Manager remain future/deferred (plan §7). No Sales Executive: there is no `SALES` system role.
 4. **Position assignments are data, not code** — this table describes the seed; the live assignment of employees to positions is in `Employee.positionId` and can change without a code deploy.

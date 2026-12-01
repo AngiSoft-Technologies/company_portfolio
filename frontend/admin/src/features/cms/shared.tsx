@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react';
+import { LuPencil, LuPlus } from 'react-icons/lu';
 import { apiFetch } from '@/lib/adminApi';
+import { Badge } from '@/lib/Badge';
+import { Alert, Modal } from '@/components/ui';
 
 export function formatDate(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
@@ -21,17 +24,10 @@ export function StatusBadge({
   onLabel?: string;
   offLabel?: string;
 }) {
-  return on ? (
-    <span className="inline-flex rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">
-      {onLabel}
-    </span>
-  ) : (
-    <span className="inline-flex rounded-full bg-[var(--surface-hover)] px-2 py-0.5 text-xs font-medium text-[var(--text-muted)]">
-      {offLabel}
-    </span>
-  );
+  return <Badge tone={on ? 'green' : 'slate'}>{on ? onLabel : offLabel}</Badge>;
 }
 
+/** CMS edit dialog — delegates to the design-system Modal (focus trap, Esc, scroll lock). */
 export function ModalShell({
   title,
   onClose,
@@ -42,25 +38,9 @@ export function ModalShell({
   children: ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div
-        className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-[var(--surface)] p-6 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded-lg px-2.5 py-1 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-secondary)]"
-          >
-            ✕
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <Modal title={title} onClose={onClose} size="lg" icon={/^new\b/i.test(title) ? LuPlus : LuPencil}>
+      {children}
+    </Modal>
   );
 }
 
@@ -81,11 +61,7 @@ export async function saveJson(
 }
 
 export function SaveStatus({ error, success }: { error: string | null; success: boolean }) {
-  if (success) {
-    return <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">Saved successfully.</p>;
-  }
-  if (error) {
-    return <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>;
-  }
+  if (success) return <Alert tone="success">Saved successfully.</Alert>;
+  if (error) return <Alert tone="danger" title="Couldn't save">{error}</Alert>;
   return null;
 }

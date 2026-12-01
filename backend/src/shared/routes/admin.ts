@@ -1,11 +1,28 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { Db } from '../../db';
-import { ts, newId } from '../../prisma/db';
+import { newId } from '../../prisma/db';
 import { requireAuth, AuthRequest } from '../middleware/auth';
+import { getSettingRow, listSettingRows, writeSettingRow } from '../services/settingRows';
 import { requireAccess } from '../middleware/roles';
 import { logAudit } from '../services/audit';
 import { listSlowRequests } from '../services/monitoring/performanceStore';
+import { buildExecutiveSummary, parseRange } from '../services/executiveDashboard';
+import { buildExecutiveAnalytics, DEFAULT_TARGETS } from '../services/executiveAnalytics';
+import { loadAIConfig, aiComplete } from '../../modules/ai/services/aiProvider';
+
+const TARGETS_KEY = 'dashboard.targets';
+const LAYOUT_KEY_PREFIX = 'dashboard.layout.';
+const parseJsonSetting = (value: unknown): Record<string, any> | null => {
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'object') return value as Record<string, any>;
+    try {
+        const parsed = JSON.parse(String(value));
+        return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+        return null;
+    }
+};
 
 const ASSIGNABLE_ROLES = [
     'ADMIN', 'MANAGER', 'MARKETING', 'DEVELOPER', 'HR', 'STAFF',
@@ -216,6 +233,204 @@ export default function adminRouter(prisma: Db) {
         }
     });
 
+    // ========== EXECUTIVE COMMAND CENTER (Dashboard 2.0) ==========
+    // Period-compared KPIs, trends, attention queue and activity in one call.
+    // Rows are projected to the fields the aggregator reads; aggregation is
+    // pure (services/executiveDashboard.ts) so every figure is unit-tested.
+    // Executive rows: ~20 projected reads. Opening that many pooled
+    // connections at once is the dominant cost (and on serverless cold starts,
+    // the main failure source), so reads run 5 at a time, retry once, and a
+    // read that still fails degrades to [] and is reported instead of 500-ing
+    // the whole dashboard. Rows are cached in-process for 60 s so range /
+    // profile switches and the briefing reuse one load.
+    const EXEC_CACHE_MS = 60_000;
+    let execCache: { at: number; rows: Record<string, any>; degraded: string[] } | null = null;
+    let execInflight: Promise<{ rows: Record<string, any>; degraded: string[] }> | null = null;
+
+    const loadExecutiveRows = async (opts: { fresh?: boolean } = {}) => {
+        if (!opts.fresh && execCache && Date.now() - execCache.at < EXEC_CACHE_MS) return execCache;
+        if (execInflight) return execInflight;
+        execInflight = (async () => {
+            const db = prisma.orm.public as any;
+            const tasks: [string, () => Promise<any>][] = [
+                ['payments', () => db.Payment.select('id', 'status', 'amount', 'currency', 'bookingId', 'clientId', 'createdAt').all()],
+                ['clients', () => db.Client.select('id', 'name', 'email', 'createdAt').all()],
+                ['leads', () => db.Lead.select('id', 'name', 'email', 'source', 'status', 'assignedToId', 'createdAt').all()],
+                ['opportunities', () => db.Opportunity.select('id', 'stage', 'value', 'currency', 'probability', 'leadId', 'lostReason', 'expectedCloseDate', 'createdAt', 'updatedAt').all()],
+                ['clientProjects', () => db.ClientProject.select('id', 'title', 'status', 'progress', 'ownerId', 'clientId', 'dueAt', 'startedAt', 'deliveredAt', 'completedAt', 'createdAt').all()],
+                ['bookings', () => db.Booking.select('id', 'publicReference', 'title', 'status', 'clientId', 'assignedToId', 'projectType', 'serviceTitle', 'productTitle', 'createdAt').all()],
+                ['invoices', () => db.Invoice.select('id', 'number', 'status', 'total', 'amountPaid', 'balanceDue', 'currency', 'dueAt', 'issuedAt', 'clientId', 'createdById', 'createdAt').all()],
+                ['approvals', () => db.ApprovalRequest.select('id', 'title', 'entityType', 'amount', 'status', 'requestedById', 'createdAt').all()],
+                ['expenses', () => db.Expense.select('id', 'title', 'amount', 'currency', 'status', 'submittedById', 'createdAt').all()],
+                ['leaveRequests', () => db.LeaveRequest.select('id', 'employeeId', 'type', 'status', 'startDate', 'endDate', 'createdAt').all()],
+                ['tickets', () => db.SupportTicket.select('id', 'subject', 'status', 'priority', 'assignedToId', 'slaBreachedAt', 'createdAt', 'updatedAt').all()],
+                ['auditLogs', () => db.AuditLog.select('id', 'action', 'entity', 'actorId', 'actorRole', 'createdAt').orderBy((a: any) => a.createdAt.desc()).limit(200).all()],
+                ['employees', () => db.Employee.select('id', 'firstName', 'lastName', 'email', 'acceptedAt', 'departmentId', 'department').all()],
+                ['quotes', () => db.Quote.select('id', 'status', 'total', 'currency', 'issuedAt', 'createdAt').all()],
+                ['payouts', () => db.Payout.select('id', 'status', 'amount', 'currency', 'createdAt').all()],
+                ['payslips', () => db.Payslip.select('id', 'status', 'grossAmount', 'netAmount', 'currency', 'createdAt').all()],
+                ['milestones', () => db.ProjectMilestone.select('id', 'status', 'dueAt', 'completedAt').all()],
+                ['testimonials', () => db.Testimonial.select('id', 'rating', 'confirmed', 'rejected', 'createdAt').all()],
+                ['departments', () => db.Department.select('id', 'name').all()],
+                ['attendance', () => db.AttendanceRecord.select('id', 'employeeId', 'status', 'workDate', 'createdAt').all()],
+                ['targetsRow', () => getSettingRow(TARGETS_KEY)],
+            ];
+            const rows: Record<string, any> = {};
+            const degraded: string[] = [];
+            let next = 0;
+            const worker = async () => {
+                while (next < tasks.length) {
+                    const [key, run] = tasks[next++];
+                    try {
+                        rows[key] = await run();
+                    } catch {
+                        try {
+                            rows[key] = await run();
+                        } catch {
+                            rows[key] = key === 'targetsRow' ? null : [];
+                            if (key !== 'targetsRow') degraded.push(key);
+                        }
+                    }
+                }
+            };
+            await Promise.all(Array.from({ length: 5 }, worker));
+            const { targetsRow, ...rest } = rows;
+            const result = { rows: { ...rest, targets: parseJsonSetting(targetsRow?.value) }, degraded };
+            execCache = { at: Date.now(), ...result };
+            return result;
+        })().finally(() => {
+            execInflight = null;
+        });
+        return execInflight;
+    };
+
+    router.get('/dashboard/executive', requireAdmin, async (req: AuthRequest, res: any) => {
+        try {
+            const range = parseRange(req.query.range);
+            const { rows, degraded } = await loadExecutiveRows({ fresh: req.query.fresh === '1' });
+            const now = Date.now();
+            res.set('Cache-Control', 'private, max-age=30');
+            res.json({
+                ...buildExecutiveSummary(rows as any, range, now),
+                analytics: buildExecutiveAnalytics(rows as any, range, now),
+                degraded,
+            });
+        } catch (err) {
+            res.status(500).json({ error: 'Failed to build executive dashboard' });
+        }
+    });
+
+    // Company targets drive gauges and the health radar. Read: admins;
+    // write: SUPER_ADMIN only (targets are a leadership decision).
+    const targetsSchema = z.object({
+        monthlyRevenue: z.number().min(0).max(1e12),
+        monthlyNewClients: z.number().int().min(0).max(100000),
+        monthlyLeads: z.number().int().min(0).max(1000000),
+        winRate: z.number().min(0).max(100),
+        onTimeDelivery: z.number().min(0).max(100),
+        collectionRate: z.number().min(0).max(100),
+    }).partial().strict();
+
+    router.get('/dashboard/targets', requireAdmin, async (_req, res) => {
+        const row = await getSettingRow(TARGETS_KEY).catch(() => null);
+        res.json({ ...DEFAULT_TARGETS, ...(parseJsonSetting(row?.value) ?? {}) });
+    });
+
+    router.put('/dashboard/targets', requireAdmin, async (req: AuthRequest, res: any) => {
+        if (req.user?.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Only SUPER_ADMIN can change company targets' });
+        const parsed = targetsSchema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: 'Validation failed', details: parsed.error.issues });
+        try {
+            const current = parseJsonSetting((await getSettingRow(TARGETS_KEY).catch(() => null))?.value) ?? {};
+            const next = { ...DEFAULT_TARGETS, ...current, ...parsed.data };
+            await writeSettingRow(TARGETS_KEY, JSON.stringify(next));
+            execCache = null;
+            await logAudit({ action: 'update_dashboard_targets', entity: 'Setting', entityId: TARGETS_KEY, actorId: req.user?.sub, actorRole: req.user?.role, meta: parsed.data } as any).catch(() => {});
+            res.json(next);
+        } catch {
+            res.status(500).json({ error: 'Failed to save targets' });
+        }
+    });
+
+    // Per-user dashboard layout (widget order, visibility, size, profile).
+    const layoutSchema = z.object({
+        profile: z.string().max(40),
+        widgets: z.array(z.object({ id: z.string().max(60), hidden: z.boolean().optional(), size: z.enum(['s', 'm', 'l', 'full']).optional() })).max(80),
+    }).strict();
+
+    router.get('/dashboard/layout', requireAdmin, async (req: AuthRequest, res: any) => {
+        const row = await getSettingRow(`${LAYOUT_KEY_PREFIX}${req.user?.sub}`).catch(() => null);
+        res.json(parseJsonSetting(row?.value) ?? null);
+    });
+
+    router.put('/dashboard/layout', requireAdmin, async (req: AuthRequest, res: any) => {
+        const parsed = layoutSchema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: 'Validation failed', details: parsed.error.issues });
+        try {
+            await writeSettingRow(`${LAYOUT_KEY_PREFIX}${req.user?.sub}`, JSON.stringify(parsed.data));
+            res.json(parsed.data);
+        } catch {
+            res.status(500).json({ error: 'Failed to save layout' });
+        }
+    });
+
+    // AI executive briefing: summarises the computed analytics with the
+    // configured AI provider. Only aggregates are sent — never client PII.
+    router.post('/dashboard/briefing', requireAdmin, async (req: AuthRequest, res: any) => {
+        try {
+            const range = parseRange(req.body?.range);
+            const { rows } = await loadExecutiveRows();
+            const now = Date.now();
+            const summary = buildExecutiveSummary(rows as any, range, now);
+            const a = buildExecutiveAnalytics(rows as any, range, now);
+            const facts = {
+                range,
+                revenue: summary.kpis.revenue,
+                newClients: summary.kpis.newClients,
+                pipeline: summary.kpis.pipeline,
+                projects: summary.kpis.projects,
+                margin: a.finance.totals.margin,
+                collectionRate: a.finance.collectionRate,
+                winRate: a.sales.winLoss.winRate,
+                forecastNext3Months: a.sales.nextQuarterForecast,
+                healthScore: a.healthScore,
+                attention: summary.attention.map((g) => ({ label: g.label, count: g.count, severity: g.severity })),
+                anomalies: a.anomalies.map((x) => ({ metric: x.metric, direction: x.direction, date: x.date.slice(0, 10) })),
+                insights: a.insights.map((i) => i.title),
+            };
+            let text: string | null = null;
+            let source: 'ai' | 'rules' = 'rules';
+            try {
+                const { config } = await loadAIConfig(prisma);
+                if (config?.baseUrl && config?.model) {
+                    text = await aiComplete(config, [
+                        { role: 'system', content: 'You are the chief of staff for AngiSoft Technologies. Write a crisp executive briefing for the founder: 3 short sections — "Where we are", "What changed", "What to do next" (max 3 bullets). Use KSh. Be specific and numeric. No preamble.' },
+                        { role: 'user', content: JSON.stringify(facts) },
+                    ] as any, { maxTokens: 500, temperature: 0.3, timeoutMs: 20000 });
+                    source = 'ai';
+                }
+            } catch {
+                text = null;
+            }
+            if (!text) {
+                const top = summary.attention.slice(0, 3).map((g) => `- ${g.action}: ${g.count} ${g.label.toLowerCase()}`);
+                text = [
+                    '**Where we are**',
+                    `Revenue KSh ${summary.kpis.revenue.value.toLocaleString('en-KE')} (${summary.kpis.revenue.changePct ?? 'n/a'}% vs previous period); company health score ${a.healthScore === null ? "not yet measurable (no data)" : `${a.healthScore}/100`}.`,
+                    '',
+                    '**What changed**',
+                    ...a.insights.slice(0, 3).map((i) => `- ${i.title}`),
+                    '',
+                    '**What to do next**',
+                    ...(top.length ? top : ['- Nothing urgent — focus on pipeline growth.']),
+                ].join('\n');
+            }
+            res.json({ text, source, generatedAt: new Date(now).toISOString() });
+        } catch {
+            res.status(500).json({ error: 'Failed to generate briefing' });
+        }
+    });
+
     // ========== BOOKINGS MANAGEMENT ==========
     router.get('/bookings', requireAdminOrStaff, async (req, res) => {
         try {
@@ -335,7 +550,7 @@ export default function adminRouter(prisma: Db) {
     // ========== SETTINGS MANAGEMENT ==========
     router.get('/settings', requireAdmin, async (req, res) => {
         try {
-            const settings = await prisma.orm.public.Setting.all();
+            const settings = await listSettingRows();
             const settingsObj: Record<string, any> = {};
             settings.forEach((s) => {
                 settingsObj[s.key] = s.value;
@@ -350,13 +565,7 @@ export default function adminRouter(prisma: Db) {
         try {
             const { value } = req.body;
             const key = req.params.key;
-            const setting = await prisma.transaction(async (tx) => {
-                const existing = await tx.orm.public.Setting.where({ key }).first();
-                if (existing) {
-                    return tx.orm.public.Setting.where({ key }).update({ value });
-                }
-                return tx.orm.public.Setting.create({ key, value, updatedAt: ts() });
-            });
+            const setting = await writeSettingRow(key, value);
             await logAudit({
                 action: 'update_setting',
                 entity: 'Setting',

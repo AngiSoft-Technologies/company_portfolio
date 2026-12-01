@@ -1,0 +1,22 @@
+{
+  "id": "2026-11-30-static-checks",
+  "title": "Workspace static checks",
+  "createdAt": "2026-11-29T22:06:31.258Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "local-clean",
+  "commands": [
+    "pnpm typecheck; pnpm lint; git diff --check"
+  ],
+  "outputs": [
+    {
+      "path": "logs/static-checks.out",
+      "sha256": "9f5e128f01c7ca0455035d1e0e03582b81898211f1492292252095e2c012d888",
+      "bytes": 17760
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "none",
+  "result": "PASS",
+  "notes": "12/12 typecheck tasks green; 12/12 lint tasks green (15 pre-existing warnings, 0 errors); git diff --check clean."
+}

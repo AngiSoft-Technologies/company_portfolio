@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Button, Card, Field, PageHeader, Spinner, inputClass } from '@/components';
+import { Button, Card, Field, PageHeader, Spinner, inputClass, confirmAction } from '@/components';
 import { apiFetch } from '@/lib/adminApi';
 import { SaveStatus, saveJson } from './shared';
 
@@ -151,7 +151,7 @@ export function LegalContentAdmin() {
   };
 
   const reset = async () => {
-    if (!window.confirm(`Remove the CMS override for ${config.label} and use the checked-in copy?`)) return;
+    if (!(await confirmAction(`Remove the CMS override for ${config.label} and use the checked-in copy?`))) return;
     setSaving(true);
     setError(null);
     setSuccess(false);

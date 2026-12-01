@@ -1,0 +1,42 @@
+{
+  "id": "2026-11-29-D1-config-seed-production",
+  "title": "D1 runtime config seed production live write (129 inserted, 8 kept)",
+  "createdAt": "2026-11-29T21:27:30.966Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "production",
+  "commands": [
+    "cd backend && DATABASE_URL=<redacted production URL from environment> ts-node scripts/seed-runtime-config.ts > scratch/config-seed-production.out",
+    "cd backend && ts-node scripts/seed-runtime-config.ts -- --dry-run > scratch/config-seed-dryrun.out"
+  ],
+  "outputs": [
+    {
+      "path": "logs/config-seed-production.out",
+      "sha256": "dde86e8c7cd540e035cf504f6f60c008ef58f2e8665af836f845d588ac0c7a42",
+      "bytes": 5613
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D1",
+  "result": "PASS",
+  "notes": "Production runtime config seed succeeded: 129 inserted, 0 overwritten, 8 kept (129 + 8 = 137 = CONFIG_REGISTRY.length). The earlier aborted attempt is preserved in artifacts/config-seed-live.out (decode error on scalar JSONB Setting.value); the successful run in logs/ is the post-fix proof that listSettingRows()/writeSettingRow() work against the same target. Only key names are logged; no secret values, tokens, DATABASE_URL or connection strings are present. The exact shell wrapper and URL were not preserved in scratch; the command is reconstructed from backend/scripts/seed-runtime-config.ts with the credential redacted. No destructive rollback is committed: the seed is additive/upsert, so re-run with --force after restoring env-sourced values if a key must be reset. Verification SQL in artifacts/verification.sql is for sign-off reruns and was not executed during this capture. gitCommit is capture-time HEAD.",
+  "executedAt": {
+    "sourceFileMtimeMinutePrecision": "2026-11-30T00:21 (local time; no ISO timestamp inside the captured output)"
+  },
+  "measurements": {
+    "inserted": 129,
+    "overwritten": 0,
+    "kept": 8,
+    "registryKeys": 137
+  },
+  "verification": {
+    "sql": "artifacts/verification.sql",
+    "rollback": "Additive upsert only; no destructive rollback SQL. Re-run with --force after restoring env-sourced values if a key must be reset."
+  },
+  "artifacts": [
+    { "path": "artifacts/config-seed-dryrun.out", "sha256": "8b2b18166f1466bd051389d816215cd9762594cc76f17ad7b2e988915509dc57", "bytes": 6622 },
+    { "path": "artifacts/config-seed-live.out", "sha256": "8cec688bf2e7e56b8ec695df674aee2f76657a018ac0074eb9906ba98ceb21e1", "bytes": 1193 },
+    { "path": "artifacts/verification.sql", "sha256": "7bf1ef084070a313218371c6f400bc1db6fb7be3bcd530926428ded6a2b7aef7", "bytes": 719 }
+  ],
+  "provenance": "Scratch input scratch/config-seed-production.out copied verbatim into logs/ by scripts/capture-evidence.mjs; dry-run and pre-fix failure outputs copied from scratch/."
+}

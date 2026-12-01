@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass } from '@/components';
+import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass, confirmAction } from '@/components';
 import { apiFetch } from '@/lib/adminApi';
 import { Badge } from '@/lib/Badge';
 import { Modal } from '@/lib/Modal';
@@ -171,7 +171,7 @@ export function AttendanceAdmin() {
   };
 
   const remove = async (r: AttendanceRow) => {
-    if (!window.confirm('Delete this attendance record?')) return;
+    if (!(await confirmAction('Delete this attendance record?'))) return;
     setBusy(true);
     try {
       await apiFetch(`/v1/attendance/admin/${r.id}`, { method: 'DELETE' });
@@ -202,7 +202,7 @@ export function AttendanceAdmin() {
   };
 
   const deleteHoliday = async (h: Holiday) => {
-    if (!window.confirm(`Delete holiday "${h.name}"?`)) return;
+    if (!(await confirmAction(`Delete holiday "${h.name}"?`))) return;
     setBusy(true);
     try {
       await apiFetch(`/v1/attendance/admin/holidays/${h.id}`, { method: 'DELETE' });
@@ -356,7 +356,7 @@ export function AttendanceAdmin() {
         title="Attendance"
         subtitle="Staff check-in/out records. Self-service check-in/out is available to all staff."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 sm:justify-end">
             <Button variant="outline" disabled={busy} onClick={() => void selfCheck('check-in')}>Check in</Button>
             <Button variant="outline" disabled={busy} onClick={() => void selfCheck('check-out')}>Check out</Button>
             <Button variant="outline" onClick={() => { setImportText(''); setImportResult(null); setImportModal(true); }}>Import</Button>
@@ -366,7 +366,7 @@ export function AttendanceAdmin() {
       />
       {selfMsg && <p className="text-sm text-[var(--text-secondary)]">{selfMsg}</p>}
       {deriveMsg && <p className="text-sm text-[var(--text-secondary)]">{deriveMsg}</p>}
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-[var(--danger-fg)]">{error}</p>}
       <Card className="p-4">
         <div className="mb-4 flex flex-wrap gap-2">
           <select className={inputClass + ' w-auto'} value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}>

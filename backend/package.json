@@ -16,6 +16,8 @@
     "config:seed": "ts-node scripts/seed-runtime-config.ts",
     "permissions:seed-sql": "ts-node --transpile-only scripts/generate-permission-seed-sql.ts",
     "verify:prod": "node scripts/verify-production-checklist.mjs",
+    "verify:realtime": "node scripts/verify-vercel-realtime.cjs",
+    "verify:deployed-realtime": "node scripts/verify-deployed-realtime.cjs",
     "admin:consolidate": "ts-node --transpile-only scripts/consolidate-admin-account.ts",
     "providers:callbacks": "node scripts/provider-callbacks.mjs",
     "migrate-mongo": "node scripts/migrate-mongo-to-postgres-safe.js",
@@ -24,7 +26,7 @@
     "test": "vitest",
     "test:mocked": "TEST_DATABASE_URL='postgresql://dummy:dummy@127.0.0.1:5432/dummy?sslmode=disable' vitest run --exclude test/integration.spec.ts",
     "seed:showcase": "ts-node prisma/seed-showcase.ts",
-    "build:vercel": "esbuild vercel-entry.ts --bundle --platform=node --format=esm --target=node24 --packages=external --banner:js=\"import { createRequire as __vcr } from 'node:module'; const require = __vcr(import.meta.url);\" --outfile=api/index.mjs"
+    "build:vercel": "esbuild vercel-entry.ts --bundle --platform=node --format=esm --target=node24 --packages=external --banner:js=\"import { createRequire as __vcr } from 'node:module'; const require = __vcr(import.meta.url);\" --outfile=api/index.mjs && esbuild vercel-socket.ts --bundle --platform=node --format=esm --target=node24 --packages=external --banner:js=\"import { createRequire as __vcr } from 'node:module'; const require = __vcr(import.meta.url);\" --outfile=api/socket-io.mjs && mkdir -p api/cron && esbuild vercel-agent-sweep.ts --bundle --platform=node --format=esm --target=node24 --packages=external --banner:js=\"import { createRequire as __vcr } from 'node:module'; const require = __vcr(import.meta.url);\" --outfile=api/cron/agent-sweep.mjs"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
@@ -37,10 +39,11 @@
     "@prisma/adapter-neon": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "@prisma/extension-read-replicas": "^0.5.0",
-    "@prisma/orm-postgres": "^8.0.0-rc.11",
+    "@prisma/orm-postgres": "8.0.0-rc.11",
     "@sentry/node": "^7.88.0",
     "@simplewebauthn/server": "^13.3.0",
     "@socket.io/redis-adapter": "^8.3.0",
+    "@vercel/schedules": "0.0.3",
     "bcrypt": "^6.0.0",
     "bullmq": "^5.77.0",
     "compression": "^1.8.1",
@@ -79,12 +82,20 @@
     "@types/nodemailer": "^8.0.2",
     "@types/supertest": "^6.0.3",
     "@types/uuid": "^10.0.0",
-    "prisma": "^8.0.0-rc.15",
+    "esbuild": "0.28.2",
+    "prisma": "8.0.0-rc.15",
+    "socket.io-client": "^4.8.4",
     "supertest": "^7.1.4",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.6.0",
-    "vitest": "^4.1.0",
-    "esbuild": "0.28.2"
+    "vitest": "^4.1.0"
+  },
+  "overrides": {
+    "zod": "$zod",
+    "@flydotio/dockerfile": {
+      "diff": "8.0.3",
+      "shell-quote": "1.11.0"
+    }
   },
   "engines": {
     "node": "24.x"

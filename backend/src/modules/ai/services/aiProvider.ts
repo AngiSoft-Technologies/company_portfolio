@@ -1,6 +1,6 @@
 import { getConfig } from '../../../shared/services/runtimeConfig';
 import type { Db } from '../../../db';
-import { ts } from '../../../prisma/db';
+import { getSettingRow, writeSettingRow } from '../../../shared/services/settingRows';
 
 /**
  * Multi-provider AI completion adapter.
@@ -153,7 +153,7 @@ function normalizePartial(value: unknown): Partial<AIProviderConfig> {
 export async function loadAIConfig(prisma: Db): Promise<{ config: AIProviderConfig; source: 'db' | 'env' }> {
   const envConfig = configFromEnv();
   try {
-    const row = await prisma.orm.public.Setting.where({ key: AI_CONFIG_SETTING_KEY }).first();
+    const row = await getSettingRow(AI_CONFIG_SETTING_KEY);
     if (!row || !row.value || typeof row.value !== 'object') {
       return { config: envConfig, source: 'env' };
     }
@@ -188,21 +188,7 @@ export async function saveAIConfig(prisma: Db, config: AIProviderConfig): Promis
   // Credentials never go into the plain Setting JSON. API keys belong in the
   // encrypted vault (secret:AI_API_KEY) written by the SUPER_ADMIN route.
   const persisted = { ...config, apiKey: '' };
-  await prisma.transaction(async (tx) => {
-    const existing = await tx.orm.public.Setting.where({ key: AI_CONFIG_SETTING_KEY }).first();
-    if (existing) {
-      await tx.orm.public.Setting.where({ key: AI_CONFIG_SETTING_KEY }).update({
-        value: persisted as any,
-        updatedAt: ts(),
-      });
-    } else {
-      await tx.orm.public.Setting.create({
-        key: AI_CONFIG_SETTING_KEY,
-        value: persisted as any,
-        updatedAt: ts(),
-      });
-    }
-  });
+  await writeSettingRow(AI_CONFIG_SETTING_KEY, persisted);
 }
 
 export function toMasked(config: AIProviderConfig): AIProviderConfig {

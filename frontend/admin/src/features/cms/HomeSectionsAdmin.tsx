@@ -24,7 +24,7 @@ export function HomeSectionsAdmin() {
         <Spinner />
       ) : error ? (
         <Card>
-          <p className="text-sm text-red-600">{error}</p>
+          <p className="text-sm text-[var(--danger-fg)]">{error}</p>
         </Card>
       ) : rows.length === 0 ? (
         <EmptyState />

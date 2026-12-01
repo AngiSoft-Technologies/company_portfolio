@@ -1,0 +1,40 @@
+{
+  "id": "2026-11-29-D1-setting-jsonb-read-check",
+  "title": "Setting.value scalar JSONB decode bug: pre-fix failure reproduction and code-level fix proof",
+  "createdAt": "2026-11-29T21:27:36.282Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "production",
+  "commands": [
+    "read-only Setting.value probe via Prisma 8 on production (exact invocation not preserved; URL redacted) > scratch/setting-read-check.out"
+  ],
+  "outputs": [
+    {
+      "path": "logs/setting-read-check.out",
+      "sha256": "2e1b90451aa323377ed473f39e5e7d891c4a48f79a3a1ae6577b21d4b025cb05",
+      "bytes": 822
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D1",
+  "result": "PASS",
+  "notes": "PASS means the bug was reproduced and the fix is evidenced; the captured probe itself is a pre-fix FAIL: 'Failed to decode column Setting.value with codec pg/jsonb@1: Unexpected token s, \"sandbox\" is not valid JSON' for the scalar JSON string stored in config:PAYPAL_ENV. The same failure aborted the first live seed (artifacts/config-seed-live.out). Fix is present in the working tree at capture time in backend/src/shared/services/settingRows.ts (SELECT value::text, JSON.parse in app code, writes JSON.stringify(value)::jsonb) and consumed by runtimeConfig.ts, admin.ts, legal.ts, site.ts, chatbot.ts and aiProvider.ts; it is NOT in gitCommit above (file is uncommitted). Post-fix functional proof is the successful production seed in bundle 2026-11-29-D1-config-seed-production (129 inserted, 0 overwritten, 8 kept), which calls listSettingRows() and writeSettingRow(). No read-only probe was re-run after the fix, and verification.sql is supplied for sign-off reruns rather than claiming an unexecuted result. No rows were changed by this diagnostic; rollback is not applicable. No secrets are included in this bundle.",
+  "observedCheckResult": "FAIL (pre-fix diagnostic)",
+  "fix": {
+    "files": [
+      "backend/src/shared/services/settingRows.ts",
+      "backend/src/shared/services/runtimeConfig.ts"
+    ],
+    "committedAtCapture": false,
+    "postFixProofBundle": "docs/evidence/2026-11-29-D1-config-seed-production"
+  },
+  "verification": {
+    "sql": "artifacts/verification.sql",
+    "rollback": "Not applicable — read-only diagnostic."
+  },
+  "artifacts": [
+    { "path": "artifacts/config-seed-live.out", "sha256": "8cec688bf2e7e56b8ec695df674aee2f76657a018ac0074eb9906ba98ceb21e1", "bytes": 1193 },
+    { "path": "artifacts/verification.sql", "sha256": "d85be8b43fd739d31f689f3f1cbfa8c63be02b5f9b4106fd865b759deb47a105", "bytes": 949 }
+  ],
+  "provenance": "Scratch input scratch/setting-read-check.out copied verbatim into logs/ by scripts/capture-evidence.mjs; pre-fix seed failure copied from scratch/config-seed-live.out."
+}

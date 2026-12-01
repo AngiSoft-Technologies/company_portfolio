@@ -2,13 +2,13 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { apiFetch } from '@/lib/adminApi';
 import { Button, Card, EmptyState, Spinner } from '@/components';
+import { Alert } from '@/components/ui';
 import { Badge } from '@/lib/Badge';
 import { formatDateTime, formatKsh } from '@/lib/format';
 
 export type ApiRow = { id: string | number; [key: string]: any };
 
-export const inputClass =
-  'w-full rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] px-3 py-2 text-sm text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--color-primary)] focus:ring-2 focus:ring-[var(--color-primary)]/20';
+export { inputClass } from '@/components/ui';
 
 /** Accepts bare arrays and any named array wrapper used by finance endpoints. */
 export function listFrom(data: unknown, ...keys: string[]): ApiRow[] {
@@ -114,12 +114,7 @@ export function capabilityState(capabilities: ApiRow | null | undefined, ...keys
 
 export function ErrorNotice({ error, onRetry }: { error: string | null; onRetry?: () => void }) {
   if (!error) return null;
-  return (
-    <Card className="flex flex-wrap items-center justify-between gap-3 border-red-300 text-sm text-[var(--text-secondary)]">
-      <span>{error}</span>
-      {onRetry ? <Button variant="outline" onClick={onRetry}>Retry</Button> : null}
-    </Card>
-  );
+  return <Alert tone="danger" title="Something went wrong" onRetry={onRetry} className="mb-4">{error}</Alert>;
 }
 
 export function ResourceState({
@@ -139,7 +134,7 @@ export function ResourceState({
 }) {
   if (loading) return <Spinner />;
   if (error) return <ErrorNotice error={error} onRetry={onRetry} />;
-  if (empty) return <Card><EmptyState title={emptyLabel} /></Card>;
+  if (empty) return <EmptyState title={emptyLabel} />;
   return <>{children}</>;
 }
 

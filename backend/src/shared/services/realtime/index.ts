@@ -1,11 +1,13 @@
+import type Redis from 'ioredis';
 import { Server } from 'socket.io';
 import type { Server as HttpServer } from 'http';
 import { verifyAccessToken } from '../../../modules/identity/utils/token';
 import prisma from '../../../db';
-import { getRedisUrl, createRedisClient, probeRedis } from '../redis';
+import { getRedisUrl, createRedisClient } from '../redis';
 
 /**
- * Realtime layer (Socket.IO) — connected to the same HTTP server as Express.
+ * Realtime layer (Socket.IO) — attached either to the Express HTTP server
+ * (Fly/local) or to a dedicated Vercel Function (Socket.IO WebSocket endpoint).
  *
  * Rooms:
  *   user:<id>     — authenticated user (JWT `sub`). Personal events.
@@ -21,39 +23,80 @@ import { getRedisUrl, createRedisClient, probeRedis } from '../redis';
  *     publicReference + trackingToken (or staff role + id).
  *   - Everything fails closed: bad token → socket rejected; unauthorized
  *     `booking:join` → ack error, room not joined.
+ *
+ * Delivery model:
+ *   API Functions and Socket.IO Functions are separate processes on Vercel.
+ *   Every emit is published to Redis; each Socket.IO process subscribes and
+ *   emits only to its own connected sockets. This crosses process/instance
+ *   boundaries without the duplicate fan-out a shared Socket.IO adapter would
+ *   cause when several instances receive the same published event.
  */
 
 let io: Server | null = null;
-let redisPub: ReturnType<typeof createRedisClient> | null = null;
-let redisSub: ReturnType<typeof createRedisClient> | null = null;
+let eventPublisher: Redis | null = null;
+let eventSubscriber: Redis | null = null;
 
 const STAFF_ROLES = ['ADMIN', 'SUPER_ADMIN', 'MARKETING', 'MANAGER', 'DEVELOPER'];
+const REALTIME_CHANNEL = 'angisoft:realtime:events';
 
-/** Attach the Redis adapter so rooms/events broadcast across Fly machines. */
-async function attachRedisAdapter(server: Server): Promise<void> {
-    if (!getRedisUrl()) return;
-    try {
-        // Probe first. When Redis is unreachable we attach NOTHING: the
-        // adapter's psubscribe rejects after 20 retries
-        // (MaxRetriesPerRequestError) and an unhandled rejection there kills
-        // the process — the crash-loop we saw on Fly. In-process broadcast
-        // keeps the app serving (single-instance mode) until Redis recovers.
-        const reachable = await probeRedis(2500);
-        if (!reachable) {
-            console.warn('⚠️ Realtime: Redis unreachable — using in-process broadcast (single-instance mode)');
-            return;
+interface RealtimeEnvelope {
+  room: string;
+  event: string;
+  payload: unknown;
+}
+
+function publisher(): Redis | null {
+  if (!getRedisUrl()) return null;
+  if (eventPublisher) return eventPublisher;
+  try {
+    eventPublisher = createRedisClient();
+    return eventPublisher;
+  } catch (err) {
+    console.warn('⚠️ Realtime event publisher unavailable:', (err as any)?.message || err);
+    return null;
+  }
+}
+
+function emitLocal(envelope: RealtimeEnvelope): void {
+  io?.to(envelope.room).emit(envelope.event, envelope.payload);
+}
+
+function publishRealtimeEvent(room: string, event: string, payload: unknown): void {
+  const envelope: RealtimeEnvelope = { room, event, payload };
+  const client = publisher();
+  if (!client) {
+    emitLocal(envelope);
+    return;
+  }
+  void client.publish(REALTIME_CHANNEL, JSON.stringify(envelope)).catch((err: unknown) => {
+    // A Redis outage must degrade realtime, never break the API request.
+    console.warn('⚠️ Realtime event publish failed:', (err as any)?.message || err);
+  });
+}
+
+/** Subscribe this process to events emitted by API Functions and other instances. */
+export function startRealtimeEventConsumer(): void {
+  if (eventSubscriber || !getRedisUrl()) return;
+  try {
+    const client = createRedisClient();
+    eventSubscriber = client;
+    client.on('message', (channel: string, message: string) => {
+      if (channel !== REALTIME_CHANNEL) return;
+      try {
+        const envelope = JSON.parse(message) as RealtimeEnvelope;
+        if (typeof envelope?.room === 'string' && typeof envelope?.event === 'string') {
+          emitLocal(envelope);
         }
-        const { createAdapter } = await import('@socket.io/redis-adapter');
-        redisPub = createRedisClient();
-        redisSub = createRedisClient();
-        server.adapter(createAdapter(redisPub, redisSub));
-        console.log('📡 Realtime using Redis adapter (multi-instance)');
-    } catch (err) {
-        console.warn('⚠️ Realtime Redis adapter unavailable — falling back to in-process broadcast:', (err as any)?.message || err);
-        await Promise.allSettled([redisPub?.quit(), redisSub?.quit()]);
-        redisPub = null;
-        redisSub = null;
-    }
+      } catch (err) {
+        console.warn('⚠️ Realtime event decode failed:', (err as any)?.message || err);
+      }
+    });
+    void client.subscribe(REALTIME_CHANNEL).catch((err: unknown) => {
+      console.warn('⚠️ Realtime event subscribe failed:', (err as any)?.message || err);
+    });
+  } catch (err) {
+    console.warn('⚠️ Realtime event consumer unavailable:', (err as any)?.message || err);
+  }
 }
 
 export function initRealtime(server: HttpServer, origins: string[]): Server {
@@ -64,8 +107,9 @@ export function initRealtime(server: HttpServer, origins: string[]): Server {
     cors: { origin: origins, credentials: true },
   });
 
-  // Fire-and-forget: adapter attach never blocks boot.
-  attachRedisAdapter(io).catch(() => {});
+  // Cross-process delivery. In-process (no REDIS_URL) publish falls back to
+  // emitLocal, so local dev and mocked tests keep working unchanged.
+  startRealtimeEventConsumer();
 
   io.use((socket, next) => {
     const token = socket.handshake.auth?.token;
@@ -166,28 +210,27 @@ export function getIO(): Server | null {
 }
 
 export function emitToUser(userId: string, event: string, payload: unknown): void {
-  io?.to(`user:${userId}`).emit(event, payload);
+  publishRealtimeEvent(`user:${userId}`, event, payload);
 }
 
 export function emitToStaff(event: string, payload: unknown): void {
-  io?.to('staff').emit(event, payload);
+  publishRealtimeEvent('staff', event, payload);
 }
 
 export function emitToBooking(bookingId: string, event: string, payload: unknown): void {
-  io?.to(`booking:${bookingId}`).emit(event, payload);
+  publishRealtimeEvent(`booking:${bookingId}`, event, payload);
 }
 
 /** Boardroom content is private — emit only to the session room, never staff. */
 export function emitToBoardroom(sessionId: string, event: string, payload: unknown): void {
-  io?.to(`boardroom:${sessionId}`).emit(event, payload);
+  publishRealtimeEvent(`boardroom:${sessionId}`, event, payload);
 }
 
 export function closeRealtime(): void {
   io?.close();
   io = null;
-  if (redisPub || redisSub) {
-    Promise.allSettled([redisPub?.quit(), redisSub?.quit()]);
-    redisPub = null;
-    redisSub = null;
-  }
+  void eventPublisher?.quit().catch(() => undefined);
+  void eventSubscriber?.quit().catch(() => undefined);
+  eventPublisher = null;
+  eventSubscriber = null;
 }

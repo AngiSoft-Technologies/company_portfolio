@@ -328,7 +328,7 @@ export default function PaymentConsoleAdmin() {
       />
 
       {errors.length > 0 ? (
-        <Card className="border-amber-300 text-sm text-[var(--text-secondary)]">
+        <Card className="border-[var(--warning-border)] text-sm text-[var(--text-secondary)]">
           <p className="mb-1 font-medium">Some sections could not be loaded:</p>
           <ul className="list-disc pl-5 text-xs text-[var(--text-muted)]">
             {errors.map((error) => <li key={error}>{error}</li>)}
@@ -482,7 +482,7 @@ export default function PaymentConsoleAdmin() {
             {statusBusy ? 'Looking up…' : 'Look up'}
           </Button>
         </div>
-        {statusError ? <p className="mt-3 text-sm text-red-600">{statusError}</p> : null}
+        {statusError ? <p className="mt-3 text-sm text-[var(--danger-fg)]">{statusError}</p> : null}
         {statusResult ? (
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Status" value={statusResult.status} />

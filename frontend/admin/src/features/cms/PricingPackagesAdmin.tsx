@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass } from '@/components';
+import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass, confirmAction } from '@/components';
 import { apiFetch } from '@/lib/adminApi';
 import { Badge } from '@/lib/Badge';
 import { Modal } from '@/lib/Modal';
@@ -116,7 +116,7 @@ export function PricingPackagesAdmin() {
   };
 
   const remove = async (r: PricingPackage) => {
-    if (!window.confirm(`Delete pricing package "${r.name}"?`)) return;
+    if (!(await confirmAction(`Delete pricing package "${r.name}"?`))) return;
     setBusy(true);
     try {
       await apiFetch(`/v1/pricing-packages/admin/${r.id}`, { method: 'DELETE' });
@@ -138,7 +138,7 @@ export function PricingPackagesAdmin() {
         subtitle="Structured pricing tiers/packages. Published packages are served at GET /v1/pricing-packages."
         actions={<Button onClick={openCreate}>New package</Button>}
       />
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-[var(--danger-fg)]">{error}</p>}
       <Card className="p-4">
         {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title="No pricing packages" /> : (
           <Table<PricingPackage>

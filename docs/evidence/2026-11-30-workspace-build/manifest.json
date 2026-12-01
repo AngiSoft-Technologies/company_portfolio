@@ -1,0 +1,22 @@
+{
+  "id": "2026-11-30-workspace-build",
+  "title": "Full workspace build after D5 and frontend SEO type fixes",
+  "createdAt": "2026-11-29T22:31:21.468Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "local-clean",
+  "commands": [
+    "pnpm build"
+  ],
+  "outputs": [
+    {
+      "path": "logs/build-all-final.out",
+      "sha256": "43e54954e733fc821ac3ecbca7fef054ee093dbcd6ebdac56c1ca1ed61eeaefb",
+      "bytes": 19996
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D5",
+  "result": "PASS",
+  "notes": "3/3 build tasks green (web, admin, backend tsc). Web entry chunk 66.73 kB. Frontend/web/vite.config.ts fetchJson return type was tightened from any to unknown with explicit record/array guards to satisfy strict TypeScript without changing prerender behaviour."
+}

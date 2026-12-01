@@ -13,7 +13,7 @@ interface AssistResponse {
 function ResultView({ result }: { result: AssistResponse | null }) {
   if (!result) return null;
   if (!result.ok) {
-    return <p className="mt-3 text-sm text-red-500">{result.error ?? 'Request failed'}</p>;
+    return <p className="mt-3 text-sm text-[var(--danger-fg)]">{result.error ?? 'Request failed'}</p>;
   }
   return (
     <pre className="mt-3 max-h-96 overflow-auto rounded-lg bg-[var(--surface)] p-3 text-xs whitespace-pre-wrap">

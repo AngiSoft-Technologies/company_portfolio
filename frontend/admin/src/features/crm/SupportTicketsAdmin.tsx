@@ -115,7 +115,7 @@ export function SupportTicketsAdmin() {
           </select>
         }
       />
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-[var(--danger-fg)]">{error}</p>}
       <Card className="p-4">
         {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title="No tickets" /> : (
           <Table<TicketRow & { id: string }>
@@ -157,7 +157,7 @@ export function SupportTicketsAdmin() {
             </div>
             <div className="max-h-64 space-y-2 overflow-auto rounded-lg border border-[var(--border)] p-3">
               {(detail.messages ?? []).map((m) => (
-                <div key={m.id} className={`rounded-lg p-2 text-sm ${m.internal ? 'bg-amber-50' : 'bg-[var(--surface-hover)]'}`}>
+                <div key={m.id} className={`rounded-lg p-2 text-sm ${m.internal ? 'bg-[var(--warning-bg)]' : 'bg-[var(--surface-hover)]'}`}>
                   <div className="mb-0.5 text-xs text-[var(--text-muted)]">
                     {m.internal ? 'Internal note' : 'Reply'} · {new Date(m.createdAt).toLocaleString()}
                   </div>

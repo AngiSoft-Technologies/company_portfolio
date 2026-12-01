@@ -71,7 +71,7 @@ export default function FinanceAccounts() {
         subtitle="Normalized wallets, bank accounts and payout destinations with capability status."
         actions={<><Button variant="outline" onClick={() => void refresh()} disabled={loading}>Refresh</Button><Button onClick={() => openEditor(null)} disabled={!manageable}>Add account</Button></>}
       />
-      {error ? <Card className="border-red-300 text-sm">{error}</Card> : null}
+      {error ? <Card className="border-[var(--danger-border)] text-sm">{error}</Card> : null}
       <Card>
         <Table<ApiRow>
           columns={[

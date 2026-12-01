@@ -11,12 +11,11 @@
  */
 import 'dotenv/config';
 import prisma from '../src/db';
-import { ts } from '../src/prisma/db';
 import { encryptSecret } from '../src/shared/services/secrets';
+import { listSettingRows, writeSettingRow } from '../src/shared/services/settingRows';
 import {
   CONFIG_REGISTRY,
   PLACEHOLDER_SECRET,
-  asSettingValue,
 } from '../src/shared/services/runtimeConfig';
 
 async function main() {
@@ -33,10 +32,11 @@ async function main() {
   let inserted = 0;
   let kept = 0;
   let overwritten = 0;
+  const existingKeys = new Set((await listSettingRows()).map((row) => row.key));
 
   for (const definition of CONFIG_REGISTRY) {
     const storageKey = `${definition.kind === 'secret' ? 'secret' : 'config'}:${definition.key}`;
-    const existing = await prisma.orm.public.Setting.where({ key: storageKey }).first();
+    const existing = existingKeys.has(storageKey);
     if (existing && !force) {
       kept += 1;
       continue;
@@ -49,13 +49,9 @@ async function main() {
     const storedValue: unknown =
       definition.kind === 'secret' ? encryptSecret(value) : value;
 
-    if (existing) {
-      await prisma.orm.public.Setting.where({ key: storageKey }).update({ value: asSettingValue(storedValue) });
-      overwritten += 1;
-    } else {
-      await prisma.orm.public.Setting.create({ key: storageKey, value: asSettingValue(storedValue), updatedAt: ts() });
-      inserted += 1;
-    }
+    await writeSettingRow(storageKey, storedValue);
+    if (existing) overwritten += 1;
+    else inserted += 1;
     console.log(`${force ? 'seeded' : 'inserted'} ${definition.kind} ${definition.key}`);
   }
 

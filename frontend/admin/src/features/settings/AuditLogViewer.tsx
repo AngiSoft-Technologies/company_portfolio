@@ -104,7 +104,7 @@ export function AuditLogViewer() {
         </div>
       </Card>
 
-      {error ? <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
+      {error ? <div className="mb-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-sm text-[var(--danger-fg)]">{error}</div> : null}
       {loading ? <Spinner /> : null}
 
       {!loading && data && data.logs.length === 0 ? <EmptyState title="No audit entries match these filters" /> : null}

@@ -50,7 +50,7 @@ const personName = (p?: { firstName?: string; lastName?: string; email?: string 
 const requesterLabel = (r: ApprovalRow) => {
   if (r.requester) return personName(r.requester);
   // Agent-filed requests carry a synthetic `agent:<key>` requester id.
-  if (r.requestedById?.startsWith('agent:')) return `🤖 ${r.requestedById.slice(6)}`;
+  if (r.requestedById?.startsWith('agent:')) return `AI agent · ${r.requestedById.slice(6)}`;
   return '—';
 };
 
@@ -213,7 +213,7 @@ export default function ApprovalsAdmin() {
         actions={canManage ? <Button onClick={() => void openCreate()}>New request</Button> : undefined}
       />
 
-      {error && <div className="rounded-md border border-red-500/40 bg-red-500/10 px-4 py-2 text-sm text-red-400">{error}</div>}
+      {error && <div className="rounded-md border border-[var(--danger-border)] bg-[var(--color-error)] px-4 py-2 text-sm text-[var(--danger-fg)]">{error}</div>}
 
       <Card>
         <div className="mb-4 flex flex-wrap items-end gap-3">

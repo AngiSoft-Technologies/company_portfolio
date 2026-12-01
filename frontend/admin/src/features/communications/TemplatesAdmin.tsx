@@ -79,7 +79,7 @@ export default function TemplatesAdmin() {
         subtitle="Approved, channel-aware templates for WhatsApp, email, Telegram and social replies."
         actions={<><Button variant="outline" onClick={() => void refresh()} disabled={loading}>Refresh</Button><Button onClick={() => openEditor(null)} disabled={!manageable}>New template</Button></>}
       />
-      {error ? <Card className="border-red-300 text-sm">{error}</Card> : null}
+      {error ? <Card className="border-[var(--danger-border)] text-sm">{error}</Card> : null}
       <Card>
         <Table<ApiRow>
           columns={[

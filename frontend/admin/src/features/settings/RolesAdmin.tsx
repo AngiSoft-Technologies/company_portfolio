@@ -260,14 +260,14 @@ export function RolesAdmin() {
       />
 
       {!canManage ? (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <div className="mb-4 rounded-xl border border-[var(--warning-border)] bg-[var(--warning-bg)] p-4 text-sm text-[var(--warning-fg)]">
           You can view roles but not change them: this needs the{' '}
           <code className="font-mono">administration.roles</code> permission.
         </div>
       ) : null}
 
       {error ? (
-        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
+        <div className="mb-4 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 text-sm text-[var(--danger-fg)]">{error}</div>
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
@@ -360,7 +360,7 @@ export function RolesAdmin() {
                 </div>
 
                 {saveError ? (
-                  <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  <div className="mt-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-sm text-[var(--danger-fg)]">
                     {saveError}
                   </div>
                 ) : null}

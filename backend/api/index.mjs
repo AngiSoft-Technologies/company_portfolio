@@ -44702,10 +44702,6 @@ function getWorkers() {
   return Array.from(runningWorkers.entries()).map(([name, running]) => ({ name, running }));
 }
 
-// src/shared/services/runtimeConfig.ts
-init_db2();
-init_db();
-
 // src/shared/services/secrets.ts
 import crypto2 from "crypto";
 var KEY_ENV = "APP_ENCRYPTION_KEY";
@@ -44762,6 +44758,88 @@ function maskSecret(value) {
 }
 function hasEncryptionKey() {
   return Boolean(process.env[keyEnvForVersion(activeKeyVersion())]);
+}
+
+// src/shared/services/settingRows.ts
+init_db2();
+init_db();
+function hasRawSql() {
+  return Boolean(db_default.raw?.sql && db_default.runtime?.().query);
+}
+function fromOrmRow(row) {
+  return {
+    key: row.key,
+    value: row.value,
+    updatedAt: row.updatedAt ? String(row.updatedAt) : null
+  };
+}
+async function listSettingRows() {
+  if (!hasRawSql()) {
+    const rows3 = await db_default.orm.public.Setting.all();
+    return rows3.map(fromOrmRow);
+  }
+  const plan = db_default.raw.sql`
+    SELECT "key", "value"::text AS "value", "updatedAt"::text AS "updatedAt"
+    FROM "Setting"`.returnsRow({
+    key: db_default.sql.public.Setting.columns.key,
+    value: db_default.sql.public.Setting.columns.key,
+    updatedAt: db_default.sql.public.Setting.columns.key
+  }).build();
+  const rows2 = await db_default.runtime().query(plan);
+  return rows2.map((row) => ({
+    key: row.key,
+    value: JSON.parse(row.value),
+    updatedAt: row.updatedAt ?? null
+  }));
+}
+async function getSettingRow(key) {
+  if (!hasRawSql()) {
+    const row2 = await db_default.orm.public.Setting.where({ key }).first();
+    return row2 ? fromOrmRow(row2) : null;
+  }
+  const plan = db_default.raw.sql`
+    SELECT "key", "value"::text AS "value", "updatedAt"::text AS "updatedAt"
+    FROM "Setting" WHERE "key" = ${key}`.returnsRow({
+    key: db_default.sql.public.Setting.columns.key,
+    value: db_default.sql.public.Setting.columns.key,
+    updatedAt: db_default.sql.public.Setting.columns.key
+  }).build();
+  const rows2 = await db_default.runtime().query(plan);
+  const row = rows2[0];
+  if (!row) return null;
+  return {
+    key: row.key,
+    value: JSON.parse(row.value),
+    updatedAt: row.updatedAt ?? null
+  };
+}
+async function writeSettingRow(key, value) {
+  if (!hasRawSql()) {
+    const existing = await db_default.orm.public.Setting.where({ key }).first();
+    if (existing) {
+      const row2 = await db_default.orm.public.Setting.where({ key }).update({ value });
+      return fromOrmRow(row2);
+    }
+    const row = await db_default.orm.public.Setting.create({ key, value, updatedAt: ts() });
+    return fromOrmRow(row);
+  }
+  const json5 = JSON.stringify(value);
+  if (json5 === void 0) throw new Error(`Setting ${key} cannot be undefined`);
+  const plan = db_default.raw.sql`
+    INSERT INTO "Setting" ("key", "value", "updatedAt")
+    VALUES (${key}, ${json5}::jsonb, ${ts()})
+    ON CONFLICT ("key") DO UPDATE
+      SET "value" = EXCLUDED."value", "updatedAt" = EXCLUDED."updatedAt"`.affectedCount().build();
+  await db_default.runtime().execute(plan);
+  return { key, value, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+}
+async function deleteSettingRow(key) {
+  if (!hasRawSql()) {
+    await db_default.orm.public.Setting.where({ key }).delete();
+    return;
+  }
+  const plan = db_default.raw.sql`DELETE FROM "Setting" WHERE "key" = ${key}`.affectedCount().build();
+  await db_default.runtime().execute(plan);
 }
 
 // src/shared/services/runtimeConfig.ts
@@ -44967,13 +45045,12 @@ function isEncryptedSecret(value) {
   const candidate = value;
   return typeof candidate.ciphertext === "string" && typeof candidate.iv === "string" && typeof candidate.authTag === "string";
 }
-var asSettingValue = (value) => value;
 async function loadRuntimeConfig(force = false) {
   if (!force && Date.now() - lastLoadedAt < REFRESH_TTL_MS) return;
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
     try {
-      const rows2 = await db_default.orm.public.Setting.all();
+      const rows2 = await listSettingRows();
       for (const row of rows2) {
         const key = row.key || "";
         if (key.startsWith("config:")) {
@@ -45008,12 +45085,7 @@ async function setConfigValue(key, value) {
   if (typeof value !== "string") throw new Error("Config value must be a string");
   const storageKey = definition.kind === "secret" ? `secret:${key}` : `config:${key}`;
   const storedValue = definition.kind === "secret" && value ? encryptSecret(value) : value;
-  const existing = await db_default.orm.public.Setting.where({ key: storageKey }).first();
-  if (existing) {
-    await db_default.orm.public.Setting.where({ key: storageKey }).update({ value: asSettingValue(storedValue) });
-  } else {
-    await db_default.orm.public.Setting.create({ key: storageKey, value: asSettingValue(storedValue), updatedAt: ts() });
-  }
+  await writeSettingRow(storageKey, storedValue);
   store.set(key, value);
   lastLoadedAt = Date.now();
 }
@@ -45021,14 +45093,13 @@ async function deleteConfigValue(key) {
   const definition = definitions.get(key);
   if (!definition) throw new Error(`Unknown config key: ${key}`);
   const storageKey = definition.kind === "secret" ? `secret:${key}` : `config:${key}`;
-  const existing = await db_default.orm.public.Setting.where({ key: storageKey }).first();
-  if (existing) await db_default.orm.public.Setting.where({ key: storageKey }).delete();
+  await deleteSettingRow(storageKey);
   store.delete(key);
   lastLoadedAt = Date.now();
 }
 async function listConfigForAdmin() {
   await loadRuntimeConfig(true);
-  const rows2 = await db_default.orm.public.Setting.all();
+  const rows2 = await listSettingRows();
   const byKey = new Map(rows2.map((row) => [row.key, row]));
   return CONFIG_REGISTRY.map((definition) => {
     const storageKey = definition.kind === "secret" ? `secret:${definition.key}` : `config:${definition.key}`;
@@ -47002,17 +47073,44 @@ init_db();
 import { Server } from "socket.io";
 init_db2();
 var io = null;
+var eventPublisher = null;
+var REALTIME_CHANNEL = "angisoft:realtime:events";
+function publisher() {
+  if (!getRedisUrl()) return null;
+  if (eventPublisher) return eventPublisher;
+  try {
+    eventPublisher = createRedisClient();
+    return eventPublisher;
+  } catch (err) {
+    console.warn("\u26A0\uFE0F Realtime event publisher unavailable:", err?.message || err);
+    return null;
+  }
+}
+function emitLocal(envelope) {
+  io?.to(envelope.room).emit(envelope.event, envelope.payload);
+}
+function publishRealtimeEvent(room, event, payload) {
+  const envelope = { room, event, payload };
+  const client2 = publisher();
+  if (!client2) {
+    emitLocal(envelope);
+    return;
+  }
+  void client2.publish(REALTIME_CHANNEL, JSON.stringify(envelope)).catch((err) => {
+    console.warn("\u26A0\uFE0F Realtime event publish failed:", err?.message || err);
+  });
+}
 function emitToUser(userId, event, payload) {
-  io?.to(`user:${userId}`).emit(event, payload);
+  publishRealtimeEvent(`user:${userId}`, event, payload);
 }
 function emitToStaff(event, payload) {
-  io?.to("staff").emit(event, payload);
+  publishRealtimeEvent("staff", event, payload);
 }
 function emitToBooking(bookingId, event, payload) {
-  io?.to(`booking:${bookingId}`).emit(event, payload);
+  publishRealtimeEvent(`booking:${bookingId}`, event, payload);
 }
 function emitToBoardroom(sessionId, event, payload) {
-  io?.to(`boardroom:${sessionId}`).emit(event, payload);
+  publishRealtimeEvent(`boardroom:${sessionId}`, event, payload);
 }
 
 // src/modules/bookings/services/bookingEvents.ts
@@ -51506,7 +51604,6 @@ function sanitizeMiddleware(req, res, next) {
 }
 
 // src/modules/ai/services/aiProvider.ts
-init_db();
 var AI_CONFIG_SETTING_KEY = "chatbot_ai_config";
 var AI_PROVIDER_PRESETS = [
   { id: "nvidia", name: "NVIDIA NIM", kind: "openai", baseUrl: "https://integrate.api.nvidia.com", defaultModel: "meta/llama-3.2-11b-vision-instruct", pollsStatus: true, disableThinking: true, note: "OpenAI-compatible endpoints hosted by NVIDIA" },
@@ -51587,7 +51684,7 @@ function normalizePartial(value) {
 async function loadAIConfig(prisma) {
   const envConfig = configFromEnv();
   try {
-    const row = await prisma.orm.public.Setting.where({ key: AI_CONFIG_SETTING_KEY }).first();
+    const row = await getSettingRow(AI_CONFIG_SETTING_KEY);
     if (!row || !row.value || typeof row.value !== "object") {
       return { config: envConfig, source: "env" };
     }
@@ -51619,21 +51716,7 @@ async function loadAIConfig(prisma) {
 }
 async function saveAIConfig(prisma, config) {
   const persisted = { ...config, apiKey: "" };
-  await prisma.transaction(async (tx) => {
-    const existing = await tx.orm.public.Setting.where({ key: AI_CONFIG_SETTING_KEY }).first();
-    if (existing) {
-      await tx.orm.public.Setting.where({ key: AI_CONFIG_SETTING_KEY }).update({
-        value: persisted,
-        updatedAt: ts()
-      });
-    } else {
-      await tx.orm.public.Setting.create({
-        key: AI_CONFIG_SETTING_KEY,
-        value: persisted,
-        updatedAt: ts()
-      });
-    }
-  });
+  await writeSettingRow(AI_CONFIG_SETTING_KEY, persisted);
 }
 function toMasked(config) {
   if (!config.apiKey) return config;
@@ -52545,9 +52628,9 @@ ${contextText}`;
         if (categoryFilter) q = q.where(categoryFilter);
         return q.orderBy((c) => c.order.asc()).limit(6).select("name", "description").all();
       })() : Promise.resolve([]),
-      topics.contact ? prisma.orm.public.Setting.where({ key: "site_contact" }).first() : Promise.resolve(null),
-      topics.about ? prisma.orm.public.Setting.where({ key: "site_about" }).first() : Promise.resolve(null),
-      topics.booking ? prisma.orm.public.Setting.where({ key: "site_booking" }).first() : Promise.resolve(null)
+      topics.contact ? getSettingRow("site_contact") : Promise.resolve(null),
+      topics.about ? getSettingRow("site_about") : Promise.resolve(null),
+      topics.booking ? getSettingRow("site_booking") : Promise.resolve(null)
     ]);
     return {
       services,
@@ -52820,7 +52903,7 @@ Bot:`,
         if (shouldEscalateToHuman(message2)) {
           let contactInfo = internalContext.contact;
           if (!contactInfo) {
-            const contactSetting = await prisma.orm.public.Setting.where({ key: "site_contact" }).first();
+            const contactSetting = await getSettingRow("site_contact");
             contactInfo = contactSetting?.value ?? null;
           }
           const handoffMessage = buildHandoffMessage(contactInfo);
@@ -59653,7 +59736,7 @@ function legalRouter(prisma = db_default) {
       return res.status(404).json({ error: "Legal document not found" });
     }
     try {
-      const setting = await prisma.orm.public.Setting.where({ key: LEGAL_SETTING_KEYS[key] }).first();
+      const setting = await getSettingRow(LEGAL_SETTING_KEYS[key]);
       return res.json(resolveLegalDocument(key, setting?.value));
     } catch {
       return res.json({ ...LEGAL_FALLBACKS[key], source: "fallback" });
@@ -60246,7 +60329,7 @@ function adminRouter(prisma) {
   });
   router5.get("/settings", requireAdmin, async (req, res) => {
     try {
-      const settings = await prisma.orm.public.Setting.all();
+      const settings = await listSettingRows();
       const settingsObj = {};
       settings.forEach((s) => {
         settingsObj[s.key] = s.value;
@@ -60260,13 +60343,7 @@ function adminRouter(prisma) {
     try {
       const { value } = req.body;
       const key = req.params.key;
-      const setting = await prisma.transaction(async (tx) => {
-        const existing = await tx.orm.public.Setting.where({ key }).first();
-        if (existing) {
-          return tx.orm.public.Setting.where({ key }).update({ value });
-        }
-        return tx.orm.public.Setting.create({ key, value, updatedAt: ts() });
-      });
+      const setting = await writeSettingRow(key, value);
       await logAudit({
         action: "update_setting",
         entity: "Setting",
@@ -62549,17 +62626,11 @@ var SITE_SECTIONS = [
 function siteRouter(prisma) {
   const router5 = Router36();
   const getSetting = async (key) => {
-    const setting = await prisma.orm.public.Setting.where({ key }).first();
+    const setting = await getSettingRow(key);
     return setting?.value ?? null;
   };
   const upsertSetting = async (key, value, req) => {
-    const setting = await prisma.transaction(async (tx) => {
-      const existing = await tx.orm.public.Setting.where({ key }).first();
-      if (existing) {
-        return tx.orm.public.Setting.where({ key }).update({ value });
-      }
-      return tx.orm.public.Setting.create({ key, value, updatedAt: ts() });
-    });
+    const setting = await writeSettingRow(key, value);
     await prisma.orm.public.AuditLog.create({
       id: newId(),
       actorId: req.user?.sub ?? null,

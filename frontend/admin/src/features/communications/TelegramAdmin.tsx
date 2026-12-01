@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { LuArrowRight } from 'react-icons/lu';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '@/lib/adminApi';
 import { useEffectiveAccess } from '@/lib/permissions';
@@ -103,7 +104,7 @@ export default function TelegramAdmin() {
       <Card>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold">Telegram conversations</h2>
-          <Button variant="ghost" onClick={() => navigate('/communications/inbox')}>Open inbox →</Button>
+          <Button variant="ghost" onClick={() => navigate('/communications/inbox')} icon={LuArrowRight}>Open inbox</Button>
         </div>
         {conversations.loading ? <p className="text-sm text-[var(--text-muted)]">Loading…</p> : null}
         {!conversations.loading && telegramConversations.length === 0 ? <p className="py-6 text-center text-sm text-[var(--text-muted)]">No Telegram conversations.</p> : null}

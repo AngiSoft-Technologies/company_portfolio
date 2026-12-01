@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { LuSparkles } from 'react-icons/lu';
 import { apiFetch } from '@/lib/adminApi';
 import { useEffectiveAccess } from '@/lib/permissions';
 import { toast } from '@angisoft/utils';
@@ -279,7 +280,7 @@ export default function CommunicationsInbox() {
                   <div className="mb-2 flex gap-2">
                     <button type="button" className={`rounded-lg px-3 py-1 text-xs ${mode === 'text' ? 'bg-[var(--color-primary)] text-white' : 'border border-[var(--border)]'}`} onClick={() => setMode('text')}>Text</button>
                     <button type="button" className={`rounded-lg px-3 py-1 text-xs ${mode === 'template' ? 'bg-[var(--color-primary)] text-white' : 'border border-[var(--border)]'}`} onClick={() => setMode('template')}>Template</button>
-                    {can('communications.inbox.respond') ? <Button variant="ghost" onClick={() => void aiDraft()} disabled={busy}>✨ AI draft</Button> : null}
+                    {can('communications.inbox.respond') ? <Button variant="ghost" onClick={() => void aiDraft()} disabled={busy} icon={LuSparkles}>AI draft</Button> : null}
                   </div>
                   {mode === 'text' ? (
                     <textarea className={inputClass + ' min-h-[88px]'} placeholder="Type a reply…" value={text} onChange={(event) => setText(event.target.value)} />
@@ -312,7 +313,7 @@ export default function CommunicationsInbox() {
                   <div>
                     <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Participants</div>
                     {participants.loading ? <p className="text-xs text-[var(--text-muted)]">Loading…</p> : null}
-                    {participants.error ? <p className="text-xs text-red-600">{participants.error}</p> : null}
+                    {participants.error ? <p className="text-xs text-[var(--danger-fg)]">{participants.error}</p> : null}
                     {listFrom(participants.data, 'participants').map((row) => (
                       <DetailRow key={String(row.id)} label={String(row.employee?.email ?? row.employeeId ?? row.id)}>{String(row.role ?? row.status ?? 'WATCHER')}</DetailRow>
                     ))}

@@ -119,7 +119,7 @@ export function StaffManagement() {
 
       {loading ? <Spinner /> : null}
       {!loading && error ? (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
+        <div className="mb-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 text-sm text-[var(--danger-fg)]">{error}</div>
       ) : null}
 
       {!loading && rows.length === 0 ? (
@@ -172,7 +172,7 @@ export function StaffManagement() {
         >
           <div className="space-y-4">
             {saveError ? (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{saveError}</div>
+              <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-sm text-[var(--danger-fg)]">{saveError}</div>
             ) : null}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Name">

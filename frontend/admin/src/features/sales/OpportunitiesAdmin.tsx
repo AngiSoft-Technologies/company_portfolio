@@ -7,8 +7,7 @@ import {
   PageHeader,
   Spinner,
   Table,
-  inputClass,
-} from '@/components';
+  inputClass, confirmAction } from '@/components';
 import { Modal } from '@/lib/Modal';
 import { formatDate } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
@@ -156,7 +155,7 @@ export function OpportunitiesAdmin() {
   };
 
   const remove = async (row: Opportunity) => {
-    if (!window.confirm(`Delete opportunity "${row.title}"?`)) return;
+    if (!(await confirmAction(`Delete opportunity "${row.title}"?`))) return;
     try {
       await deleteRecord('/opportunities', row.id);
       toast.success('Opportunity deleted');
@@ -196,7 +195,7 @@ export function OpportunitiesAdmin() {
 
       {loading ? <Spinner /> : null}
       {!loading && error ? (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
+        <div className="mb-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 text-sm text-[var(--danger-fg)]">{error}</div>
       ) : null}
       {!loading && !error && rows.length === 0 ? (
         <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)]">

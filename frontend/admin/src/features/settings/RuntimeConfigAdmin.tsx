@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Card, PageHeader, Spinner, inputClass } from '@/components';
+import { Button, Card, PageHeader, Spinner, inputClass, confirmAction } from '@/components';
 import { apiFetch } from '@/lib/adminApi';
 
 type ConfigKind = 'secret' | 'setting';
@@ -79,7 +79,7 @@ export default function RuntimeConfigAdmin() {
   };
 
   const clear = async (item: ConfigItem) => {
-    if (!window.confirm(`Remove the stored value for ${item.key}? The environment fallback (if any) will apply.`)) return;
+    if (!(await confirmAction(`Remove the stored value for ${item.key}? The environment fallback (if any) will apply.`))) return;
     setSaving(true);
     try {
       await apiFetch(`/admin/config/${encodeURIComponent(item.key)}`, { method: 'DELETE' });
@@ -105,12 +105,12 @@ export default function RuntimeConfigAdmin() {
       />
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+        <div className="mb-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-sm text-[var(--danger-fg)]" role="alert">
           {error}
         </div>
       )}
       {notice && (
-        <div className="mb-4 rounded-lg border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-700" role="status">
+        <div className="mb-4 rounded-lg border border-[var(--success-border)] bg-[var(--success-bg)] px-4 py-3 text-sm text-[var(--success-fg)]" role="status">
           {notice}
         </div>
       )}

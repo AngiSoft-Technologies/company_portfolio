@@ -121,7 +121,7 @@ export function BookingsManagement() {
 
       {loading ? <Spinner /> : null}
       {!loading && error ? (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
+        <div className="mb-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 text-sm text-[var(--danger-fg)]">{error}</div>
       ) : null}
 
       {!loading && rows.length === 0 ? (
@@ -160,7 +160,7 @@ export function BookingsManagement() {
                   disabled={busyRef === refOf(r)}
                   className="rounded border border-[var(--border)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
                 >
-                  {busyRef === refOf(r) ? 'Updating…' : 'Advance →'}
+                  {busyRef === refOf(r) ? 'Updating…' : 'Advance'}
                 </button>
               ),
             },
@@ -187,7 +187,7 @@ export function BookingsManagement() {
               {detailLoading ? (
                 <Spinner />
               ) : detailError ? (
-                <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                <div className="mb-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-sm text-[var(--danger-fg)]">
                   {detailError}
                 </div>
               ) : null}

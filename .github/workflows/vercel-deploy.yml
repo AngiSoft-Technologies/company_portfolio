@@ -1,0 +1,179 @@
+name: Gated Vercel deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deployment target
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - production
+      commit_sha:
+        description: Optional commit SHA to deploy (defaults to the selected branch HEAD)
+        required: false
+        type: string
+      confirmation:
+        description: Type DEPLOY to confirm a production deployment
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vercel-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 24
+
+jobs:
+  verify:
+    name: Verify release candidate
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.sha.outputs.value }}
+    steps:
+      - name: Check out selected commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit_sha || github.sha }}
+
+      - name: Resolve deployed SHA
+        id: sha
+        run: echo "value=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify documentation counts
+        run: pnpm verify:docs
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build all workspaces
+        run: pnpm build
+
+      - name: Upload Vercel build evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: vercel-release-${{ steps.sha.outputs.value }}
+          path: |
+            backend/api/index.mjs
+            backend/api/socket-io.mjs
+            backend/api/cron/agent-sweep.mjs
+          if-no-files-found: error
+
+  preview:
+    name: Deploy preview
+    needs: verify
+    if: ${{ inputs.target == 'preview' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: vercel-preview
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Pull Vercel preview configuration
+        working-directory: backend
+        run: npx vercel@latest pull --yes --environment=preview
+
+      - name: Build Vercel functions and daemon
+        working-directory: backend
+        run: npx vercel@latest build
+
+      - name: Deploy preview
+        id: deploy
+        working-directory: backend
+        run: |
+          DEPLOY_URL="$(npx vercel@latest deploy --prebuilt --yes)"
+          echo "url=$DEPLOY_URL" >> "$GITHUB_OUTPUT"
+          echo "### Preview deployment" >> "$GITHUB_STEP_SUMMARY"
+          echo "$DEPLOY_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Probe health endpoint
+        working-directory: backend
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-delay 5 \
+            --retry-all-errors "$DEPLOY_URL/health" > health.json
+          cat health.json
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+
+  production:
+    name: Promote production candidate
+    needs: verify
+    if: ${{ inputs.target == 'production' && inputs.confirmation == 'DEPLOY' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: production-candidate
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Pull Vercel production configuration
+        working-directory: backend
+        run: npx vercel@latest pull --yes --environment=production
+
+      - name: Build Vercel functions and daemon
+        working-directory: backend
+        run: npx vercel@latest build
+
+      - name: Deploy production candidate
+        id: deploy
+        working-directory: backend
+        run: |
+          DEPLOY_URL="$(npx vercel@latest deploy --prebuilt --prod --yes)"
+          echo "url=$DEPLOY_URL" >> "$GITHUB_OUTPUT"
+          echo "### Production candidate deployment" >> "$GITHUB_STEP_SUMMARY"
+          echo "$DEPLOY_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA: ${{ needs.verify.outputs.sha }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Probe health endpoint
+        working-directory: backend
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-delay 5 \
+            --retry-all-errors "$DEPLOY_URL/health" > health.json
+          cat health.json
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+
+      - name: Probe production origin health endpoint
+        run: curl --fail --silent --show-error --retry 10 --retry-delay 5 --retry-all-errors https://api.angisoft.co.ke/health

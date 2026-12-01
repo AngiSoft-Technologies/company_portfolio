@@ -1,0 +1,22 @@
+{
+  "id": "2026-11-30-D5-vercel-build",
+  "title": "D5 Vercel function and daemon build outputs",
+  "createdAt": "2026-11-29T22:50:24.799Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "local-clean",
+  "commands": [
+    "cd backend && npm run build:vercel && npm run build"
+  ],
+  "outputs": [
+    {
+      "path": "logs/build-vercel-final2.out",
+      "sha256": "f8f98a3f43bca574db1b42d8bdeeb77f9ce0ec01391592938e04975957f7f7a1",
+      "bytes": 947
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D5",
+  "result": "PASS",
+  "notes": "Regenerated committed function bundles after aligning Vercel config with the existing angisoft-api project (iad1 region, not cpt1): backend/api/index.mjs (Express API), backend/api/socket-io.mjs (dedicated Socket.IO WebSocket function), backend/api/cron/agent-sweep.mjs (scheduled one-shot agent sweep). Backend TypeScript build green. A full 'npx vercel build' against the new project succeeded for functions but the 2.36 GB daemon image push to vcr.vercel.com timed out with HTTP 408; Dockerfile.vercel-daemon was then converted to a two-stage build that installs only production dependencies in the runtime image."
+}

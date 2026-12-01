@@ -137,7 +137,7 @@ export default function FinanceReconciliation() {
                     </div>
                   ))}
                 </div>
-                {selectedRun.error ? <p className="mt-3 text-sm text-red-600">{String(selectedRun.error)}</p> : null}
+                {selectedRun.error ? <p className="mt-3 text-sm text-[var(--danger-fg)]">{String(selectedRun.error)}</p> : null}
               </>
             ) : null}
           </Card>
@@ -250,7 +250,7 @@ export default function FinanceReconciliation() {
             )}
           </div>
         </div>
-        <p className="mt-3 text-xs text-amber-700">
+        <p className="mt-3 text-xs text-[var(--warning-fg)]">
           Advisory only — confirm against official Safaricom documentation. Hints never auto-retry, settle or move money.
         </p>
       </Card>

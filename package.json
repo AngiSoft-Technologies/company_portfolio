@@ -17,7 +17,10 @@
     "typecheck": "turbo run typecheck",
     "perf:budget": "node scripts/check-bundle-budget.mjs all",
     "perf:lighthouse": "node scripts/lighthouse-budget.mjs",
-    "test:e2e": "playwright test -c e2e/playwright.config.ts"
+    "test:e2e": "playwright test -c e2e/playwright.config.ts",
+    "verify:docs": "node scripts/verify-doc-counts.mjs",
+    "smoke:deployed": "node scripts/smoke-deployed.mjs",
+    "evidence:capture": "node scripts/capture-evidence.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.1",

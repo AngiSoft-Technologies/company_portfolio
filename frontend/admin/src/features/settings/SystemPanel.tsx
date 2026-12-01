@@ -88,7 +88,7 @@ export function SystemPanel() {
       <PageHeader title="System Panel" subtitle="Health, environment and integration status." />
       {loading ? <Spinner /> : null}
       {!loading && error ? (
-        <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
+        <div className="mb-6 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 text-sm text-[var(--danger-fg)]">{error}</div>
       ) : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass } from '@/components';
+import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass, confirmAction } from '@/components';
 import { apiFetch } from '@/lib/adminApi';
 import { Badge } from '@/lib/Badge';
 import { Modal } from '@/lib/Modal';
@@ -118,7 +118,7 @@ export function OfficesAdmin() {
   };
 
   const remove = async (r: Office) => {
-    if (!window.confirm(`Delete office "${r.name}"?`)) return;
+    if (!(await confirmAction(`Delete office "${r.name}"?`))) return;
     setBusy(true);
     try {
       await apiFetch(`/v1/offices/admin/${r.id}`, { method: 'DELETE' });
@@ -140,7 +140,7 @@ export function OfficesAdmin() {
         subtitle="Structured office locations shown on the public contact page. Served at GET /v1/offices."
         actions={<Button onClick={openCreate}>New office</Button>}
       />
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-[var(--danger-fg)]">{error}</p>}
       <Card className="p-4">
         {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title="No offices" /> : (
           <Table<Office>

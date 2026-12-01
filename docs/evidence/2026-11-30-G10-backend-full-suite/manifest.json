@@ -1,0 +1,22 @@
+{
+  "id": "2026-11-30-G10-backend-full-suite",
+  "title": "Full backend suite against disposable Neon test database",
+  "createdAt": "2026-11-29T22:06:09.450Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "local-clean",
+  "commands": [
+    "TEST_DATABASE_URL='<redacted disposable Neon test URL: database=test, unpooled endpoint>' pnpm exec vitest run"
+  ],
+  "outputs": [
+    {
+      "path": "logs/backend-full-suite-unpooled.out",
+      "sha256": "a4bfbd3704f1fbfa5d6230aeb2b99d26c0808b2ad29b1879021bfa150f648599",
+      "bytes": 622
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D5",
+  "result": "PASS",
+  "notes": "68 spec files / 617 tests passed, 0 failed. Database was the 'test' database on Neon rehearsal branch br-wandering-salad-ahuq0jm2 (created 2026-11-29T21:45:40Z by copying neondb schema/data with pg_dump). The pooled Neon endpoint resets search_path and rejects startup options; the unpooled endpoint with role-level search_path=public was required for Prisma 8's contract marker read. Connection string is deliberately redacted; no credentials are stored in this bundle. Earlier pooled run failed only because of this connection-mode mismatch (613 passed / 2 failed before the role setting, 613 passed / 4 skipped with unsupported startup option); no product-code defect was found."
+}

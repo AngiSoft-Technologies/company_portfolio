@@ -1,0 +1,27 @@
+{
+  "id": "2026-11-30-G6-D1-rollback-drill",
+  "title": "G6 D1 rollback drill on disposable Neon branch",
+  "createdAt": "2026-11-29T23:03:19.496Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "staging",
+  "commands": [
+    "Neon MCP run_sql_transaction: clone production branch to g6-rollback-drill-20261130, apply docs/release/sql/D1-rollback.sql equivalent statements, verify counts"
+  ],
+  "outputs": [
+    {
+      "path": "logs/g6-rollback.out",
+      "sha256": "e6b978d6acb536fdf529d51d17122c564b09c041ec059b391262c1681503fd3c",
+      "bytes": 1315
+    },
+    {
+      "path": "artifacts/D1-rollback.sql",
+      "sha256": "87b68735427702df7f9705fcc6439995261bed026d013fe4c76b1f9c90f1b87c",
+      "bytes": 2860
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D1",
+  "result": "PASS",
+  "notes": "Disposable branch br-summer-mountain-ahdo2u5b cloned from production br-raspy-morning-ahpup9i8. Counts moved 227/663/6/1 -> 16/53/0/0, matching the recorded pre-D1 snapshot. Production branch was not modified."
+}

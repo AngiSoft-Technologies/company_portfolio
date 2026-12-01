@@ -21,5 +21,6 @@ export const DASHBOARD_ENDPOINTS = {
   },
   admin: {
     stats: '/v1/admin/dashboard/stats',
+    executive: '/v1/admin/dashboard/executive',
   },
 } as const;

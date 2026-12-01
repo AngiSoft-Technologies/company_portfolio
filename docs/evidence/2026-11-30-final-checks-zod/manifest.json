@@ -1,0 +1,22 @@
+{
+  "id": "2026-11-30-final-checks-zod",
+  "title": "Final static checks after Zod override",
+  "createdAt": "2026-11-29T23:30:10.455Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "local-clean",
+  "commands": [
+    "pnpm typecheck && pnpm lint && pnpm build && git diff --check"
+  ],
+  "outputs": [
+    {
+      "path": "logs/final-checks-after-zod.out",
+      "sha256": "fa3505b81d585437e869da7ad8abd3b6f365b82262762bfbdc040b2d4897951b",
+      "bytes": 37684
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D5",
+  "result": "PASS",
+  "notes": "pnpm audit full workspace is 0 vulnerabilities after pinning zod 4.6.7 via pnpm and npm overrides; backend npm dev/runtime lock audit dropped from 34 to 28 findings with no critical. Typecheck 12/12, lint 12/12 warnings only, build 3/3, diff check clean."
+}

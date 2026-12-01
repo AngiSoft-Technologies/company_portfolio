@@ -1,0 +1,22 @@
+{
+  "id": "2026-11-30-D5-realtime-cross-process",
+  "title": "D5 realtime cross-process Redis fan-out proof (local-clean)",
+  "createdAt": "2026-11-29T22:06:16.413Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "local-clean",
+  "commands": [
+    "redis-server --port 6399 --save '' --appendonly no --daemonize yes && REDIS_URL='redis://127.0.0.1:6399' REDIS_FAMILY=4 npm run verify:realtime"
+  ],
+  "outputs": [
+    {
+      "path": "logs/verify-realtime-local.out",
+      "sha256": "63bf021cfa406c0b9f21bb0bea3e06fc8d18347ad27f26683eec70f7c4f7f556",
+      "bytes": 378
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D5",
+  "result": "PASS",
+  "notes": "Proves Socket.IO WebSocket handshake, JWT auth, SUPER_ADMIN boardroom room join and cross-process Redis publish/subscribe fan-out: a second process called emitToUser() and the first process's socket received the marker. This is a local proof of the code path deployed on Vercel (api/socket-io.mjs subscribes, API functions publish). The configured Fly/Upstash hostname is not resolvable from this sandbox, so a local Redis on 127.0.0.1:6399 was used. A deployed-Vercel realtime smoke remains required before G10 can be marked PASS."
+}

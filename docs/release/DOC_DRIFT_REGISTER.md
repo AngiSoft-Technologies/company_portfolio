@@ -1,0 +1,29 @@
+# Documentation drift register
+
+> Task 13. Every entry is a discrepancy between operational docs and verified code. `Fixed` means the repository file was corrected in this programme; `Awaiting D2` depends on the board's deployment decision.
+
+| # | Doc claim | Verified reality | Evidence | Status |
+|---|---|---|---|---|
+| 1 | Backend is Fly.io only | Vercel backend + frontend configs committed 26–27 Nov 2026; board accepted Vercel-only in D2 (ADR 0001) | `backend/vercel.json`, `backend/vercel-entry.ts`, `backend/api/index.mjs`, `docs/adr/0001-backend-deployment-target.md` | Fixed by D2 (ADR accepted) |
+| 2 | `db.ts` uses a Neon adapter | Singleton uses `@prisma/orm-postgres/runtime`; `@prisma/adapter-neon` installed but unused | `backend/src/prisma/db.ts:14,69-78` | Fixed in `AGENTS.md` |
+| 3 | Fly has a `worker` process group | `fly.toml` defines only `app` | `backend/fly.toml:17-18` | Fixed in `AGENTS.md` |
+| 4 | Vite proxies `/api`, `/uploads`, `/socket.io` | Actual proxies: `/v1`, `/api`, `/uploads/public`, `/socket.io` | `frontend/web/vite.config.ts:328-333` | Fixed in `AGENTS.md` |
+| 5 | MUI 7 used for heavy forms | Declared but zero `@mui/` imports; `AdminUI.tsx` uses Tailwind primitives | `frontend/admin/src/components/AdminUI.tsx:5-7` | Fixed in `AGENTS.md` |
+| 6 | All packages use `main: ./src/index.ts` | `packages/auth` uses `./src/index.tsx` | `packages/auth/package.json:6-7` | Fixed in `AGENTS.md` |
+| 7 | Web is TypeScript strict | `strict: false`, `noImplicitAny: false` override in web tsconfig | `frontend/web/tsconfig.json:8-9` | Tracked — fix requires code review, not a doc edit |
+| 8 | Sitemap has 15 `<loc>` entries | 19 entries (15 static + 4 product URLs) | `frontend/web/dist/sitemap.xml` | Fixed in `PRODUCTION_READINESS.md` + CI guard |
+| 9 | robots.txt points to `https://angisoft.co.ke/sitemap.xml` | Points to `https://www.angisoft.co.ke/sitemap.xml` | `frontend/web/public/robots.txt:44` | Fixed in `PRODUCTION_READINESS.md` + CI guard |
+| 10 | 13 admin communications routers | 12 admin routers; 13th is public webhook router | `backend/src/app.ts:419-431` | Fixed in `PRODUCTION_READINESS.md` |
+| 11 | "Output-quality gates" | Score/grade attached to `AgentRun`, no enforced threshold | `agentRunner.ts:549-560,680` | Fixed in `AGENTS.md` |
+| 12 | Separate bundle-budget workflow | Bundle budget is a step in `netlify-deploy.yml`; only Lighthouse has its own workflow | `.github/workflows/netlify-deploy.yml:82-85` | Fixed in `PRODUCTION_READINESS.md` |
+| 13 | `prisma generate` placeholder lives in `prisma.config.ts` | Placeholder is supplied by `connectionUrl.ts` | `backend/src/connectionUrl.ts:51-59` | Fixed in `AGENTS.md` |
+| 14 | 262 hardcoded hex/rgba values in feature CSS | Contradicts "never hardcode hex" rule | `ProductShowcase.css:277,365,382,394` | Tracked — UI work, requires design skill review |
+| 15 | Pre-paint locale/RTL supports all 21 locales | Only 6 locales, RTL only Arabic before React mounts | `frontend/web/index.html:32-41` | Tracked — UI work, requires design skill review |
+| 16 | Web entry 65.1 kB / admin 92.6 kB | Current build: 65.2 kB / 92.8 kB | `frontend/web/dist`, `frontend/admin/dist` | Tracked — regenerate after final build |
+| 17 | Settings are read through the Prisma 8 ORM decoder (`Setting.value` as JSONB) | Scalar JSON strings such as `"sandbox"` crash `pg/jsonb@1` with `Unexpected token 's'`; the first live config seed aborted. Fixed by reading `value::text` and parsing in app code; production seed then succeeded. Fix file is uncommitted at evidence capture time. | `docs/evidence/2026-11-29-D1-setting-jsonb-read-check/manifest.json`, `backend/src/shared/services/settingRows.ts`, successful `docs/evidence/2026-11-29-D1-config-seed-production/manifest.json` | **Fixed in code + evidence (2026-11-29)** |
+| 18 | Permission/config seed "still unapplied"; HR migration "not applied live" | D1 rehearsal and production writes recorded 16→227 permissions (213 canonical + 14 legacy aliases), 53→663 grants, 0→6 HR tables and 0→1 `_prisma_migrations` row; config seed 137 rehearsal / 137 production keys. | `docs/evidence/2026-11-29-D1-{rehearsal,production,config-seed-rehearsal,config-seed-production}/manifest.json`; links updated in `PRODUCTION_READINESS.md`, `GO_NO_GO_CHECKLIST.md`, `PRODUCTION_PROGRAMME.md`, `VERIFICATION_QUERIES.md`, `ANGISOFT_POSITION_REQUIREMENTS.md`, `ANGISOFT_DASHBOARD_WIDGET_MATRIX.md`, `ANGISOFT_PERMISSION_ASSIGNMENT_MODEL.md`, `ANGISOFT_CAPABILITY_MAP.md`, `ANGISOFT_ASSIGNMENT_SCOPE_MATRIX.md`, `ANGISOFT_CURRENT_DEPARTMENTS.md`, `SECURITY_AUDIT.md` | **Fixed in status docs + evidence (2026-11-29)** |
+| 19 | `vercel-entry.ts` comment said workers/scheduler/Socket.IO are not started on Vercel | D5 re-platforms them separately: Socket.IO function, schedule handler and daemon; the API entry only avoids importing `src/index.ts` | `backend/vercel-entry.ts`, `backend/vercel-socket.ts`, `backend/vercel-agent-sweep.ts`, `backend/src/vercelDaemon.ts`, `backend/vercel.json` | Fixed in code comment (2026-11-30) |
+| 20 | Disposable integration DB was "blocked-external" | Created `test` database on rehearsal branch; full suite passes 68 files / 617 tests using the **unpooled** Neon endpoint (pooler resets `search_path` and rejects startup options) | `docs/evidence/2026-11-30-G10-backend-full-suite/manifest.json` | Fixed (2026-11-30) |
+| 21 | Docs claimed `AgentRun` volume proves scheduler live on Vercel | It proves the legacy Fly scheduler ran; D5 re-platform is code-complete but deployed sweep/realtime smoke still pending | `docs/evidence/2026-11-30-D5-{vercel-build,realtime-cross-process}/manifest.json` | Corrected in tracker; G10 remains hard gate |
+
+**Mechanical guard:** `pnpm verify:docs` now asserts the brittle counts (models, mounts, routes, permissions, sitemap URLs, robots host) and fails on drift; it passed all 8 checks on 2026-11-30 after these edits.

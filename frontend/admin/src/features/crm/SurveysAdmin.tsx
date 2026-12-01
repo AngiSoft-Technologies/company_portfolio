@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass } from '@/components';
+import { LuX } from 'react-icons/lu';
+import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass, confirmAction } from '@/components';
 import { apiFetch } from '@/lib/adminApi';
 import { Badge } from '@/lib/Badge';
 import { Modal } from '@/lib/Modal';
@@ -112,7 +113,7 @@ export function SurveysAdmin() {
   };
 
   const remove = async (r: SurveyRow) => {
-    if (!window.confirm(`Delete "${r.title}"?`)) return;
+    if (!(await confirmAction(`Delete "${r.title}"?`))) return;
     try {
       await apiFetch(`/v1/surveys/${r.id}`, { method: 'DELETE' });
       void load();
@@ -135,7 +136,7 @@ export function SurveysAdmin() {
   return (
     <div className="space-y-4">
       <PageHeader title="Surveys" subtitle="Client feedback surveys and response review." actions={<Button onClick={openCreate}>New survey</Button>} />
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-[var(--danger-fg)]">{error}</p>}
       <Card className="p-4">
         {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title="No surveys yet" /> : (
           <Table<SurveyRow>
@@ -196,7 +197,7 @@ export function SurveysAdmin() {
                   </select>
                   <div className="flex items-center gap-2">
                     <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={q.required} onChange={(e) => setQ(i, { required: e.target.checked })} />Req</label>
-                    <Button variant="ghost" onClick={() => setQuestions((qs) => qs.filter((_, idx) => idx !== i))}>✕</Button>
+                    <Button variant="ghost" icon={LuX} aria-label="Remove question" onClick={() => setQuestions((qs) => qs.filter((_, idx) => idx !== i))} />
                   </div>
                   {(q.type === 'select' || q.type === 'multi') && (
                     <input className={inputClass + ' sm:col-span-3'} placeholder="Options, comma-separated" value={q.options} onChange={(e) => setQ(i, { options: e.target.value })} />

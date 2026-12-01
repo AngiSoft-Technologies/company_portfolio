@@ -58,6 +58,8 @@ export default defineConfig(({ mode }) => {
             if (!id.includes('node_modules')) return
             if (id.includes('@mui') || id.includes('@emotion')) return 'vendor-mui'
             if (id.includes('socket.io') || id.includes('engine.io')) return 'vendor-realtime'
+            if (/node_modules\/(recharts|d3-[a-z-]+|victory-vendor|@reduxjs|immer|reselect|react-redux|redux|internmap|decimal\.js-light|eventemitter3|es-toolkit)\//.test(id)) return 'vendor-charts'
+            if (id.includes('react-icons')) return 'vendor-icons'
             if (/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom)\//.test(id)) return 'vendor-react'
           },
         },

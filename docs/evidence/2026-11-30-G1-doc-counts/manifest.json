@@ -1,0 +1,22 @@
+{
+  "id": "2026-11-30-G1-doc-counts",
+  "title": "Documentation/code drift verification",
+  "createdAt": "2026-11-29T22:06:25.601Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "local-clean",
+  "commands": [
+    "pnpm verify:docs"
+  ],
+  "outputs": [
+    {
+      "path": "logs/verify-docs-final.out",
+      "sha256": "6943835905c6c95b6d672e78df45de54ce194677b08a0c5f2975b24441ecf4c6",
+      "bytes": 661
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "none",
+  "result": "PASS",
+  "notes": "All 8 mechanical checks pass: 148 models, 100 /v1 mounts, 101 total mounts, 86 admin routes, 41 web routes, 213 permission keys, 19 sitemap URLs, robots sitemap host."
+}

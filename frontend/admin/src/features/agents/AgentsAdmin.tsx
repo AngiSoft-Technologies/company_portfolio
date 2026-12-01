@@ -213,15 +213,15 @@ export function AgentsAdmin() {
           <div className="text-xs text-[var(--text-muted)]">Agents on roster</div>
         </Card>
         <Card className="!p-4">
-          <div className="text-2xl font-bold text-emerald-600">{activeCount}</div>
+          <div className="text-2xl font-bold text-[var(--success-fg)]">{activeCount}</div>
           <div className="text-xs text-[var(--text-muted)]">Active</div>
         </Card>
         <Card className="!p-4">
-          <div className="text-2xl font-bold text-blue-600">{workingCount}</div>
+          <div className="text-2xl font-bold text-[var(--info-fg)]">{workingCount}</div>
           <div className="text-xs text-[var(--text-muted)]">Working now</div>
         </Card>
         <Card className="!p-4">
-          <div className="text-2xl font-bold text-amber-600">{pendingTotal}</div>
+          <div className="text-2xl font-bold text-[var(--warning-fg)]">{pendingTotal}</div>
           <div className="text-xs text-[var(--text-muted)]">Pending items</div>
         </Card>
         <Card className="!p-4">
@@ -229,7 +229,7 @@ export function AgentsAdmin() {
           <div className="text-xs text-[var(--text-muted)]">Events handled</div>
         </Card>
         <Card className="!p-4">
-          <div className="text-2xl font-bold text-red-600">{failedRuns}</div>
+          <div className="text-2xl font-bold text-[var(--danger-fg)]">{failedRuns}</div>
           <div className="text-xs text-[var(--text-muted)]">Failed runs (recent)</div>
         </Card>
       </div>
@@ -237,7 +237,7 @@ export function AgentsAdmin() {
       {loading ? (
         <Spinner />
       ) : error ? (
-        <Card><p className="text-sm text-red-600">{error}</p></Card>
+        <Card><p className="text-sm text-[var(--danger-fg)]">{error}</p></Card>
       ) : agents.length === 0 ? (
         <EmptyState title="No agents found" />
       ) : (
@@ -271,7 +271,7 @@ export function AgentsAdmin() {
                     <div className="flex flex-wrap gap-x-3">
                       <span>
                         Pending:{' '}
-                        <span className={agent.runtime.pending > 0 ? 'font-semibold text-amber-600' : 'font-semibold'}>
+                        <span className={agent.runtime.pending > 0 ? 'font-semibold text-[var(--warning-fg)]' : 'font-semibold'}>
                           {agent.runtime.pending < 0 ? '—' : agent.runtime.pending}
                         </span>
                       </span>
@@ -280,7 +280,7 @@ export function AgentsAdmin() {
                     </div>
                   ) : null}
                   {agent.runtime?.currentTask || agent.config?.activeTask ? (
-                    <p className="text-blue-600">Task: {agent.runtime?.currentTask ?? agent.config?.activeTask}</p>
+                    <p className="text-[var(--info-fg)]">Task: {agent.runtime?.currentTask ?? agent.config?.activeTask}</p>
                   ) : null}
                   <div>
                     Last run:{' '}
@@ -297,7 +297,7 @@ export function AgentsAdmin() {
                   {last?.summary ? (
                     <p className="line-clamp-2 text-[var(--text-secondary)]">{last.summary}</p>
                   ) : null}
-                  {last?.error ? <p className="line-clamp-2 text-red-600">{last.error}</p> : null}
+                  {last?.error ? <p className="line-clamp-2 text-[var(--danger-fg)]">{last.error}</p> : null}
                   {agent.config?.paCoaching?.length ? (
                     <p className="text-[var(--text-muted)]">
                       Coaching notes: {agent.config.paCoaching.length} (latest {new Date(agent.config.paCoaching[0].at).toLocaleDateString()})

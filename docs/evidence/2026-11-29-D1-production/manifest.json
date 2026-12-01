@@ -1,0 +1,55 @@
+{
+  "id": "2026-11-29-D1-production",
+  "title": "D1 production live write: permission seed + HR additive migration",
+  "createdAt": "2026-11-29T21:27:19.213Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "production",
+  "commands": [
+    "D1_TARGET_URL=<redacted production URL from environment> node backend/scripts/apply-d1.mjs > scratch/d1-production.json"
+  ],
+  "outputs": [
+    {
+      "path": "logs/d1-production.json",
+      "sha256": "abc2b1dd0f0b963eccceae1cdf90d5f45c96e12be7982abcf540777afba6d697",
+      "bytes": 1078
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D1",
+  "result": "PASS",
+  "notes": "D1 production live write executed 2026-11-29T21:08:01.572Z-21:08:03.372Z (timestamps inside the captured JSON). Pre/post: permissions 16->227, distinct keys 16->227, grants 53->663, HR tables 0->6, HR migration rows 0->1. Permission total 227 = 213 canonical registry keys + 14 legacy aliases; no legacy Permission rows were deleted. HR checksum c91cdac644c8167bb8648382319780e37af266baf753415f542c27bf2fe59ce7 equals sha256 of artifacts/D1-hr-migration.sql and matches the rehearsal bundle. The log contains only a standard node-postgres SSL-mode warning plus the JSON result; no connection string, token or secret is included. Rollback reference: artifacts/D1-rollback.sql (restores 16 permissions / 53 grants / 0 HR tables). Exact shell wrapper and target URL were not preserved; the command above is reconstructed from backend/scripts/apply-d1.mjs with the credential redacted. gitCommit is capture-time HEAD, not proof of the exact commit executed at the live write.",
+  "executedAt": {
+    "startedAt": "2026-11-29T21:08:01.572Z",
+    "finishedAt": "2026-11-29T21:08:03.372Z"
+  },
+  "measurements": {
+    "before": {
+      "permissions": 16,
+      "distinct_keys": 16,
+      "grants": 53,
+      "hr_tables": 0,
+      "hr_migration_rows": 0
+    },
+    "after": {
+      "permissions": 227,
+      "distinct_keys": 227,
+      "grants": 663,
+      "hr_tables": 6,
+      "hr_migration_rows": 1
+    },
+    "hrMigrationChecksum": "c91cdac644c8167bb8648382319780e37af266baf753415f542c27bf2fe59ce7"
+  },
+  "verification": {
+    "sql": "artifacts/verification.sql",
+    "rollbackSql": "artifacts/D1-rollback.sql",
+    "expectedPermissionCount": "227 = 213 canonical + 14 legacy aliases (do not delete legacy rows to force 213)"
+  },
+  "artifacts": [
+    { "path": "artifacts/D1-permission-seed.sql", "sha256": "b038b05032942044c4ed0940406ec4cc4d96dc1767c3d8367fa8729b85d2817f", "bytes": 39095 },
+    { "path": "artifacts/D1-hr-migration.sql", "sha256": "c91cdac644c8167bb8648382319780e37af266baf753415f542c27bf2fe59ce7", "bytes": 7479 },
+    { "path": "artifacts/D1-rollback.sql", "sha256": "87b68735427702df7f9705fcc6439995261bed026d013fe4c76b1f9c90f1b87c", "bytes": 2860 },
+    { "path": "artifacts/verification.sql", "sha256": "2d2f34d873059fc767c898db3999e8f4a7cda32167fdff233f1191fdd7a17670", "bytes": 975 }
+  ],
+  "provenance": "Scratch input scratch/d1-production.json copied verbatim into logs/ by scripts/capture-evidence.mjs; SQL artifacts copied from committed docs/release/sql/."
+}

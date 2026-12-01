@@ -124,7 +124,7 @@ export default function CommunicationsSettings() {
           <h2 className="font-semibold">Provider connections</h2>
           <Button onClick={() => openConnection(null)} disabled={!can('communications.accounts.manage')}>Add connection</Button>
         </div>
-        {connections.error ? <p className="mb-2 text-sm text-red-600">{connections.error}</p> : null}
+        {connections.error ? <p className="mb-2 text-sm text-[var(--danger-fg)]">{connections.error}</p> : null}
         <Table<ApiRow>
           columns={[
             { key: 'name', header: 'Name', render: (row) => String(row.name ?? '—') },
@@ -146,7 +146,7 @@ export default function CommunicationsSettings() {
             <h2 className="font-semibold">Access grants</h2>
             <Button variant="outline" onClick={() => setGrantOpen(true)} disabled={!can('communications.grants.manage')}>Add grant</Button>
           </div>
-          {grants.error ? <p className="mb-2 text-sm text-red-600">{grants.error}</p> : null}
+          {grants.error ? <p className="mb-2 text-sm text-[var(--danger-fg)]">{grants.error}</p> : null}
           {grantRows.length === 0 ? <p className="py-6 text-center text-sm text-[var(--text-muted)]">No scoped grants yet.</p> : (
             <Table<ApiRow>
               columns={[
@@ -178,7 +178,7 @@ export default function CommunicationsSettings() {
               Export data
             </Button>
           </div>
-          {audit.error ? <p className="mb-2 text-sm text-red-600">{audit.error}</p> : null}
+          {audit.error ? <p className="mb-2 text-sm text-[var(--danger-fg)]">{audit.error}</p> : null}
           {auditRows.length === 0 ? <p className="py-6 text-center text-sm text-[var(--text-muted)]">No audit entries.</p> : (
             <Table<ApiRow>
               columns={[

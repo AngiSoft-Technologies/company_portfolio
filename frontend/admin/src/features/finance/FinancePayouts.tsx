@@ -121,7 +121,7 @@ export default function FinancePayouts() {
 
         <Card>
           <h2 className="mb-3 font-semibold">Payout requests</h2>
-          {payouts.error ? <p className="mb-2 text-sm text-red-600">{payouts.error}</p> : null}
+          {payouts.error ? <p className="mb-2 text-sm text-[var(--danger-fg)]">{payouts.error}</p> : null}
           <Table<ApiRow>
             columns={[
               { key: 'reference', header: 'Reference', render: (row) => <span className="font-mono text-xs">{String(row.reference ?? row.id)}</span> },

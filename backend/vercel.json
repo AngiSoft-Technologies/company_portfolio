@@ -2,11 +2,56 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "regions": [
-    "cpt1"
+    "iad1"
   ],
   "installCommand": "npm ci || npm --prefix backend ci",
   "buildCommand": "npm run build:vercel",
+  "functions": {
+    "api/index.mjs": {
+      "maxDuration": 60
+    },
+    "api/socket-io.mjs": {
+      "maxDuration": 300
+    },
+    "api/cron/agent-sweep.mjs": {
+      "maxDuration": 300,
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    }
+  },
+  "schedules": {
+    "agent-runtime-sweep": {
+      "schedule": "* * * * *",
+      "timezone": "UTC",
+      "jitter": 1,
+      "function": "api/cron/agent-sweep"
+    }
+  },
+  "daemons": {
+    "workers": {
+      "root": ".",
+      "entrypoint": "Dockerfile.vercel-daemon",
+      "instances": {
+        "iad1": 1
+      },
+      "livenessProbe": {
+        "httpGet": {
+          "port": 1234,
+          "path": "/health"
+        },
+        "initialDelaySeconds": 10
+      },
+      "terminationGracePeriodSeconds": 60
+    }
+  },
   "rewrites": [
+    {
+      "source": "/api/socket-io/:path*",
+      "destination": "/api/socket-io"
+    },
     {
       "source": "/(.*)",
       "destination": "/api"

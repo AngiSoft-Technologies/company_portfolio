@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass } from '@/components';
+import { Button, Card, EmptyState, Field, PageHeader, Spinner, Table, inputClass, confirmAction } from '@/components';
 import { apiFetch } from '@/lib/adminApi';
 import { Badge } from '@/lib/Badge';
 import { Modal } from '@/lib/Modal';
@@ -94,7 +94,7 @@ export function NewslettersAdmin() {
   };
 
   const remove = async (id: string) => {
-    if (!window.confirm('Delete this campaign?')) return;
+    if (!(await confirmAction('Delete this campaign?'))) return;
     try {
       await apiFetch(`/v1/newsletters/${id}`, { method: 'DELETE' });
       void load();
@@ -117,7 +117,7 @@ export function NewslettersAdmin() {
           <Card className="p-4"><div className="text-2xl font-bold">{stats.totalSubscribers}</div><div className="text-sm text-[var(--text-secondary)]">Subscribers</div></Card>
         </div>
       )}
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-[var(--danger-fg)]">{error}</p>}
       <Card className="p-4">
         {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title="No campaigns yet" /> : (
           <Table<NewsletterRow>

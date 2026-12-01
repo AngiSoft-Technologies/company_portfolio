@@ -63,7 +63,7 @@ export default function ContactsAdmin() {
         subtitle="People and organisations linked across email, phone, WhatsApp and social identities."
         actions={<><Button variant="outline" onClick={() => void refresh()} disabled={loading}>Refresh</Button><Button onClick={() => openEditor(null)}>New contact</Button></>}
       />
-      {error ? <Card className="border-red-300 text-sm">{error}</Card> : null}
+      {error ? <Card className="border-[var(--danger-border)] text-sm">{error}</Card> : null}
       <Card>
         <Table<ApiRow>
           columns={[

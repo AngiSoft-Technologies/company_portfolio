@@ -36,6 +36,9 @@ overrides:
   # ShellQuote.parse() are used, both unchanged in the patched releases.
   "@flydotio/dockerfile>diff": 8.0.3
   "@flydotio/dockerfile>shell-quote": 1.11.0
+  # @vercel/schedules pulls an older Zod through @vercel/cli-config. Keep one
+  # patched Zod across the workspace; 4.6.7 fixes GHSA-mrhx-c7xc-m3w5.
+  "zod": 4.6.7
 
 allowBuilds:
   bcrypt: true
@@ -44,3 +47,6 @@ allowBuilds:
   workerd: true
   "@tailwindcss/oxide": true
   sharp: true
+
+minimumReleaseAgeExclude:
+  - recharts@3.11.3

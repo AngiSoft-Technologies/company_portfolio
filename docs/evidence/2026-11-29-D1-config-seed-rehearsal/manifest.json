@@ -1,0 +1,41 @@
+{
+  "id": "2026-11-29-D1-config-seed-rehearsal",
+  "title": "D1 runtime config seed rehearsal (137 keys, no value disclosure)",
+  "createdAt": "2026-11-29T21:27:25.576Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "staging",
+  "commands": [
+    "cd backend && DATABASE_URL=<redacted rehearsal URL from environment> ts-node scripts/seed-runtime-config.ts > scratch/config-seed-rehearsal.out",
+    "cd backend && ts-node scripts/seed-runtime-config.ts -- --dry-run > scratch/config-seed-dryrun.out"
+  ],
+  "outputs": [
+    {
+      "path": "logs/config-seed-rehearsal.out",
+      "sha256": "3ae8adda8ed5500f9ba4e9f41684e01020714d5a4fd556905313df5ae95309d1",
+      "bytes": 5271
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D1",
+  "result": "PASS",
+  "notes": "Rehearsal of backend/scripts/seed-runtime-config.ts: 137 inserted, 0 overwritten, 0 kept. Dry run (artifacts/config-seed-dryrun.out) confirms CONFIG_REGISTRY.length = 137 keys with no values shown and no writes. The output lists key names only (config:/secret: prefixes), never values; the target URL is redacted. The script's fixed log label 'Neon Postgres (pooled) [production]' is emitted by backend/src/db.ts and is not a claim that the rehearsal used the production target; the exact URL was not preserved in scratch and the environment is recorded as staging per the input file name. No destructive rollback is committed: this seed is additive/upsert. Verification SQL in artifacts/verification.sql is for sign-off reruns and was not executed during this capture. gitCommit is capture-time HEAD.",
+  "executedAt": {
+    "sourceFileMtimeMinutePrecision": "2026-11-30T00:20 (local time; no ISO timestamp inside the captured output)"
+  },
+  "measurements": {
+    "inserted": 137,
+    "overwritten": 0,
+    "kept": 0,
+    "registryKeys": 137
+  },
+  "verification": {
+    "sql": "artifacts/verification.sql",
+    "rollback": "Additive upsert only; no destructive rollback SQL. Re-run with --force after restoring env-sourced values if a key must be reset."
+  },
+  "artifacts": [
+    { "path": "artifacts/config-seed-dryrun.out", "sha256": "8b2b18166f1466bd051389d816215cd9762594cc76f17ad7b2e988915509dc57", "bytes": 6622 },
+    { "path": "artifacts/verification.sql", "sha256": "56fbcb4bb586a4069612b3ac4867e335cae18c96fc8808a77f9dd5100c92b853", "bytes": 687 }
+  ],
+  "provenance": "Scratch input scratch/config-seed-rehearsal.out copied verbatim into logs/ by scripts/capture-evidence.mjs; dry-run output copied from scratch/config-seed-dryrun.out."
+}

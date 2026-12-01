@@ -403,7 +403,7 @@ export function StaffAccess() {
       />
 
       {error ? (
-        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
+        <div className="mb-4 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 text-sm text-[var(--danger-fg)]">{error}</div>
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
@@ -563,7 +563,7 @@ export function StaffAccess() {
                   grant for this employee only. <strong>Deny</strong> always wins — even over SUPER_ADMIN.
                 </p>
                 {saveError ? (
-                  <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{saveError}</div>
+                  <div className="mb-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-sm text-[var(--danger-fg)]">{saveError}</div>
                 ) : null}
                 {rows.length === 0 ? (
                   <EmptyState title="No permissions in the registry" />
@@ -615,7 +615,7 @@ export function StaffAccess() {
                                       disabled={saving}
                                       className={`border-l border-[var(--border)] px-2 py-1 disabled:opacity-50 ${
                                         r.direct === 'GRANT'
-                                          ? 'bg-emerald-100 font-medium text-emerald-700'
+                                          ? 'bg-[var(--success-bg)] font-medium text-[var(--success-fg)]'
                                           : 'text-[var(--text-muted)] hover:bg-[var(--bg-primary)]'
                                       }`}
                                       title="Grant explicitly to this employee"
@@ -627,7 +627,7 @@ export function StaffAccess() {
                                       disabled={saving}
                                       className={`border-l border-[var(--border)] px-2 py-1 disabled:opacity-50 ${
                                         r.direct === 'DENY'
-                                          ? 'bg-red-100 font-medium text-red-700'
+                                          ? 'bg-[var(--danger-bg)] font-medium text-[var(--danger-fg)]'
                                           : 'text-[var(--text-muted)] hover:bg-[var(--bg-primary)]'
                                       }`}
                                       title="Deny this employee explicitly"

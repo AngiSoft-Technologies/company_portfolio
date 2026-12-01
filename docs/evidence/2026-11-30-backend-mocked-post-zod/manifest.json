@@ -1,0 +1,22 @@
+{
+  "id": "2026-11-30-backend-mocked-post-zod",
+  "title": "Backend mocked suite regression after dependency overrides",
+  "createdAt": "2026-11-29T23:40:17.294Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "local-clean",
+  "commands": [
+    "cd backend && npm run test:mocked (TEST_DATABASE_URL dummy; excludes integration.spec.ts)"
+  ],
+  "outputs": [
+    {
+      "path": "logs/test-mocked-final.out",
+      "sha256": "f05e162bff66cc53c6637421c7c8d29bbd0423142dc3e43a05aa63a66750ce7a",
+      "bytes": 794
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D5",
+  "result": "PASS",
+  "notes": "Post-override regression: 68 spec files / 621 tests passed, 0 failed. Confirms zod 4.6.7 override and lockfile regeneration did not break the backend. This is the mocked suite (no live DB); the earlier full-suite bundle (617 tests against disposable Neon) remains the DB-backed evidence."
+}

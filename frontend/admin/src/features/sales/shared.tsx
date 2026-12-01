@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { LuX } from 'react-icons/lu';
 import { Badge } from '@/lib/Badge';
 import { formatKsh } from '@/lib/format';
 import { Button, Field, inputClass } from '@/components';
@@ -106,10 +107,10 @@ export function LineItemsEditor({
           <button
             type="button"
             aria-label="Remove line"
-            className="rounded-lg text-[var(--text-muted)] hover:bg-red-50 hover:text-red-500"
+            className="rounded-lg text-[var(--text-muted)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger-fg)]"
             onClick={() => onChange(items.filter((_, i) => i !== idx))}
           >
-            ✕
+            <LuX className="size-4" aria-hidden="true" />
           </button>
         </div>
       ))}

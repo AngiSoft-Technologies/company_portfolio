@@ -13,14 +13,13 @@
  * TTL refresh in HTTP middleware propagates UI changes across instances.
  */
 
-import prisma from '../../db';
-import { ts } from '../../prisma/db';
 import {
   decryptSecret,
   encryptSecret,
   maskSecret,
   type EncryptedSecret,
 } from './secrets';
+import { deleteSettingRow, listSettingRows, writeSettingRow } from './settingRows';
 
 export type ConfigKind = 'secret' | 'setting';
 
@@ -281,16 +280,13 @@ function isEncryptedSecret(value: unknown): value is EncryptedSecret {
   );
 }
 
-export type SettingWrite = Parameters<typeof prisma.orm.public.Setting.create>[0];
-export const asSettingValue = (value: unknown): SettingWrite['value'] => value as SettingWrite['value'];
-
 /** Load/refresh the DB mirror. Falls back to env when the DB is unavailable. */
 export async function loadRuntimeConfig(force = false): Promise<void> {
   if (!force && Date.now() - lastLoadedAt < REFRESH_TTL_MS) return;
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
     try {
-      const rows = await prisma.orm.public.Setting.all();
+      const rows = await listSettingRows();
       for (const row of rows) {
         const key = row.key || '';
         if (key.startsWith('config:')) {
@@ -337,12 +333,7 @@ export async function setConfigValue(key: string, value: string): Promise<void> 
   const storedValue: unknown =
     definition.kind === 'secret' && value ? encryptSecret(value) : value;
 
-  const existing = await prisma.orm.public.Setting.where({ key: storageKey }).first();
-  if (existing) {
-    await prisma.orm.public.Setting.where({ key: storageKey }).update({ value: asSettingValue(storedValue) });
-  } else {
-    await prisma.orm.public.Setting.create({ key: storageKey, value: asSettingValue(storedValue), updatedAt: ts() });
-  }
+  await writeSettingRow(storageKey, storedValue);
   store.set(key, value);
   lastLoadedAt = Date.now();
 }
@@ -351,8 +342,7 @@ export async function deleteConfigValue(key: string): Promise<void> {
   const definition = definitions.get(key);
   if (!definition) throw new Error(`Unknown config key: ${key}`);
   const storageKey = definition.kind === 'secret' ? `secret:${key}` : `config:${key}`;
-  const existing = await prisma.orm.public.Setting.where({ key: storageKey }).first();
-  if (existing) await prisma.orm.public.Setting.where({ key: storageKey }).delete();
+  await deleteSettingRow(storageKey);
   store.delete(key);
   lastLoadedAt = Date.now();
 }
@@ -371,7 +361,7 @@ export interface AdminConfigEntry {
 /** Metadata-only view for the SUPER_ADMIN UI. Never returns raw secrets. */
 export async function listConfigForAdmin(): Promise<AdminConfigEntry[]> {
   await loadRuntimeConfig(true);
-  const rows = await prisma.orm.public.Setting.all();
+  const rows = await listSettingRows();
   const byKey = new Map(rows.map((row) => [row.key, row]));
   return CONFIG_REGISTRY.map((definition) => {
     const storageKey = definition.kind === 'secret' ? `secret:${definition.key}` : `config:${definition.key}`;

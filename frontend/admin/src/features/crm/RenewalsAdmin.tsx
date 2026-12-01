@@ -79,12 +79,12 @@ export function RenewalsAdmin() {
       {summary && (
         <div className="grid gap-3 sm:grid-cols-3">
           <Card className="p-4"><div className="text-2xl font-bold text-[var(--color-warning)]">{summary.renewal_due}</div><div className="text-sm text-[var(--text-secondary)]">Renewal due</div></Card>
-          <Card className="p-4"><div className="text-2xl font-bold text-red-500">{summary.at_risk}</div><div className="text-sm text-[var(--text-secondary)]">At risk</div></Card>
-          <Card className="p-4"><div className="text-2xl font-bold text-green-600">{summary.active}</div><div className="text-sm text-[var(--text-secondary)]">Active</div></Card>
+          <Card className="p-4"><div className="text-2xl font-bold text-[var(--danger-fg)]">{summary.at_risk}</div><div className="text-sm text-[var(--text-secondary)]">At risk</div></Card>
+          <Card className="p-4"><div className="text-2xl font-bold text-[var(--success-fg)]">{summary.active}</div><div className="text-sm text-[var(--text-secondary)]">Active</div></Card>
         </div>
       )}
       {notice && <p className="text-sm text-[var(--text-secondary)]">{notice}</p>}
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-[var(--danger-fg)]">{error}</p>}
       <Card className="p-4">
         {loading ? <Spinner /> : rows.length === 0 ? <EmptyState title="No clients found" /> : (
           <Table<RenewalRow & { id: string }>

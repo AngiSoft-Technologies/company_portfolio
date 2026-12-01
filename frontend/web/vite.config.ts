@@ -62,7 +62,12 @@ interface BuildProduct {
 const truncate = (text: string, max: number) =>
   text.length <= max ? text : `${text.slice(0, max).trim()}…`
 
-async function fetchJson(url: string): Promise<any> {
+type JsonRecord = Record<string, unknown>
+
+const isRecord = (value: unknown): value is JsonRecord =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+async function fetchJson(url: string): Promise<unknown> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
     return res.ok ? await res.json() : null
@@ -76,11 +81,12 @@ async function fetchJson(url: string): Promise<any> {
 async function fetchProducts(): Promise<BuildProduct[]> {
   for (const prefix of ['/v1', '/api']) {
     const data = await fetchJson(`${API_ORIGIN}${prefix}/products`)
-    const list = Array.isArray(data) ? data : data?.data
+    const list = Array.isArray(data) ? data : isRecord(data) ? data.data : undefined
     if (Array.isArray(list)) {
-      return list.filter(
-        (p) => p?.published !== false && typeof p?.slug === 'string' && PRODUCT_SLUG_RE.test(p.slug),
-      )
+      return list.filter((item: unknown) => {
+        const p = item as Partial<BuildProduct>
+        return p.published !== false && typeof p.slug === 'string' && PRODUCT_SLUG_RE.test(p.slug)
+      }) as BuildProduct[]
     }
   }
   return []
@@ -89,7 +95,7 @@ async function fetchProducts(): Promise<BuildProduct[]> {
 async function fetchProductDetail(slug: string): Promise<BuildProduct | null> {
   for (const prefix of ['/v1', '/api']) {
     const data = await fetchJson(`${API_ORIGIN}${prefix}/products/${slug}`)
-    if (data && !data.error) return data
+    if (isRecord(data) && !data.error) return data as unknown as BuildProduct
   }
   return null
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LuMic, LuSquare, LuVolume2, LuVolumeX } from 'react-icons/lu';
 import { toast } from '@angisoft/utils';
 import { useRealtime } from '@angisoft/realtime';
 import { apiFetch } from '@/lib/adminApi';
@@ -534,9 +535,9 @@ export default function BoardroomAdmin() {
                 <button
                   type="button"
                   onClick={() => setMuted((v) => !v)}
-                  className="rounded-lg border border-[var(--border)] px-3 py-1 text-xs"
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-xs hover:bg-[var(--surface-hover)]"
                 >
-                  {muted ? '🔇 Voice off' : '🔊 Voice on'}
+                  {muted ? <><LuVolumeX className="size-3.5" aria-hidden="true" /> Voice off</> : <><LuVolume2 className="size-3.5" aria-hidden="true" /> Voice on</>}
                 </button>
               </div>
 
@@ -597,9 +598,9 @@ export default function BoardroomAdmin() {
                   <button
                     type="button"
                     onClick={toggleListening}
-                    className={`rounded-lg border px-3 py-1 text-xs ${listening ? 'border-red-400 text-red-500' : 'border-[var(--border)]'}`}
+                    className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 text-xs ${listening ? 'border-[var(--danger-border)] text-[var(--danger-fg)]' : 'border-[var(--border)]'}`}
                   >
-                    {listening ? '■ Stop' : '🎙 Speak'}
+                    {listening ? <><LuSquare className="size-3.5" aria-hidden="true" /> Stop</> : <><LuMic className="size-3.5" aria-hidden="true" /> Speak</>}
                   </button>
                 </div>
                 <div className="flex items-end gap-2">

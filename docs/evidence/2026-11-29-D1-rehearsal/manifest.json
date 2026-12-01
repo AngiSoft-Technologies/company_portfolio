@@ -1,0 +1,55 @@
+{
+  "id": "2026-11-29-D1-rehearsal",
+  "title": "D1 rehearsal: permission seed + HR additive migration",
+  "createdAt": "2026-11-29T21:27:14.279Z",
+  "gitCommit": "c7bd7cf861e654b8a01e1bcd2dd32afa544791d4",
+  "gitBranch": "main",
+  "environment": "staging",
+  "commands": [
+    "D1_TARGET_URL=<redacted rehearsal URL from environment> node backend/scripts/apply-d1.mjs > scratch/d1-rehearsal.json"
+  ],
+  "outputs": [
+    {
+      "path": "logs/d1-rehearsal.json",
+      "sha256": "eb6afd653e32029ba3ca3054181b093507cdbe8070e8a1ab6b91e657232bf008",
+      "bytes": 438
+    }
+  ],
+  "signer": "Angera-Silas",
+  "decisionRef": "D1",
+  "result": "PASS",
+  "notes": "D1 rehearsal executed 2026-11-29T21:06:52.132Z-21:06:53.862Z against a rehearsal Neon target (URL deliberately not recorded). Pre/post: permissions 16->227, distinct keys 16->227, grants 53->663, HR tables 0->6, HR migration rows 0->1. Permission total 227 = 213 canonical registry keys + 14 legacy aliases; no legacy Permission rows deleted. The HR checksum in the captured JSON (c91cdac644c8167bb8648382319780e37af266baf753415f542c27bf2fe59ce7) equals sha256 of artifacts/D1-hr-migration.sql and of the production run. Rollback reference: artifacts/D1-rollback.sql (restores 16 permissions / 53 grants / 0 HR tables). Exact shell wrapper and target URL were not preserved in the scratch file; the command above is reconstructed from backend/scripts/apply-d1.mjs with the credential redacted. gitCommit is capture-time HEAD, not proof of the exact commit executed at rehearsal.",
+  "executedAt": {
+    "startedAt": "2026-11-29T21:06:52.132Z",
+    "finishedAt": "2026-11-29T21:06:53.862Z"
+  },
+  "measurements": {
+    "before": {
+      "permissions": 16,
+      "distinct_keys": 16,
+      "grants": 53,
+      "hr_tables": 0,
+      "hr_migration_rows": 0
+    },
+    "after": {
+      "permissions": 227,
+      "distinct_keys": 227,
+      "grants": 663,
+      "hr_tables": 6,
+      "hr_migration_rows": 1
+    },
+    "hrMigrationChecksum": "c91cdac644c8167bb8648382319780e37af266baf753415f542c27bf2fe59ce7"
+  },
+  "verification": {
+    "sql": "artifacts/verification.sql",
+    "rollbackSql": "artifacts/D1-rollback.sql",
+    "expectedPermissionCount": "227 = 213 canonical + 14 legacy aliases (do not delete legacy rows to force 213)"
+  },
+  "artifacts": [
+    { "path": "artifacts/D1-permission-seed.sql", "sha256": "b038b05032942044c4ed0940406ec4cc4d96dc1767c3d8367fa8729b85d2817f", "bytes": 39095 },
+    { "path": "artifacts/D1-hr-migration.sql", "sha256": "c91cdac644c8167bb8648382319780e37af266baf753415f542c27bf2fe59ce7", "bytes": 7479 },
+    { "path": "artifacts/D1-rollback.sql", "sha256": "87b68735427702df7f9705fcc6439995261bed026d013fe4c76b1f9c90f1b87c", "bytes": 2860 },
+    { "path": "artifacts/verification.sql", "sha256": "4d9ac47b6d864fbdc7dce1075e85a1ebc406c05311f099d6c66408e85a032f0c", "bytes": 973 }
+  ],
+  "provenance": "Scratch input scratch/d1-rehearsal.json copied verbatim into logs/ by scripts/capture-evidence.mjs; SQL artifacts copied from committed docs/release/sql/."
+}
