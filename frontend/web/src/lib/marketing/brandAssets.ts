@@ -2,7 +2,7 @@
 import { resolveAssetUrl } from './constants';
 
 // Stored as paths under /uploads/public, but on production the SPA is served
-// from the Netlify host while the files live on the API host. resolveAssetUrl
+// from the Vercel host while the files live on the API host. resolveAssetUrl
 // rewrites them to absolute API-origin URLs so <img> requests always hit the
 // server that actually serves /uploads (requesting them relatively against the
 // www host returns the SPA index.html instead of the image).

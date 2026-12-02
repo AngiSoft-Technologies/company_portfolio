@@ -6,7 +6,7 @@ import { apiRequest, ensureSession, getAccessToken } from '@angisoft/api-client'
  * Delegates to the shared `@angisoft/api-client` so the admin app gets the
  * same security model as the public site:
  *
- *  - **Same-origin API URL** — every call uses a relative `/v1/*` path. Netlify
+ *  - **Same-origin API URL** — every call uses a relative `/v1/*` path. Vercel
  *    proxies it to the backend, so the host-only `SameSite=Strict` refresh cookie
  *    and the readable `csrfToken` cookie stay on the app's own origin. An
  *    absolute API origin makes the browser call the API host directly, where JS

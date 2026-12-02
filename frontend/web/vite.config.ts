@@ -8,8 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { PRERENDER_ROUTES, type RouteMeta } from './src/router/prerender.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-// Netlify 301s the apex to www — canonical URLs, sitemap locs and JSON-LD
-// must all use the final host.
+// Canonical URLs, sitemap locs and JSON-LD use the www host.
 const SITE_URL = 'https://www.angisoft.co.ke'
 const SITE_NAME = 'AngiSoft Technologies'
 const ORG_ID = `${SITE_URL}/#organization`
@@ -228,7 +227,7 @@ function injectMeta(html: string, meta: RouteMeta, extraJsonLd: object[] = []): 
  * `dist/<route>/index.html` per PRERENDER_ROUTES entry with per-page
  * <title>, meta description, canonical, OG/Twitter tags and JSON-LD, plus
  * a canonical `sitemap.xml` generated from the same route list.
- * Netlify pretty-URLs serve these ahead of the SPA fallback, so crawlers
+ * Vercel pretty-URLs serve these ahead of the SPA fallback, so crawlers
  * get real per-route metadata without a SSR runtime.
  */
 function prerenderPlugin(): Plugin {

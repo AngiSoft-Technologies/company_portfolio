@@ -216,6 +216,21 @@ export function EnhancedAdminDashboard() {
     void load();
   }, [accessLoading, isExecutive, load]);
 
+  useEffect(() => {
+    if (accessLoading || !isExecutive) return;
+
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    const interval = window.setInterval(refreshWhenVisible, 30_000);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, [accessLoading, isExecutive, load]);
+
   // Profile switch: local layout → server layout (if it is for this profile) → default.
   useEffect(() => {
     const local = loadLocal(profileId);

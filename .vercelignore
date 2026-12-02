@@ -13,11 +13,8 @@ test-results
 **/test-results
 *.log
 
-# The authoritative Vercel project's rootDirectory is backend/ (see
-# backend/.vercel/project.json). Everything outside it is not part of this
-# deployment and only inflates/risks the source upload.
-frontend
-packages
+# Keep both Vite apps and shared workspace packages available to their
+# independent Vercel projects. Each project's rootDirectory controls its build.
 infrastructure
 docs
 scripts

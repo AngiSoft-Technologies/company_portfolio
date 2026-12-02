@@ -32,7 +32,7 @@ The app needs no schema migration: `Setting.key` already exists and `Setting.val
 | Infrastructure | `REDIS_URL`, `REDIS_FAMILY`, `CACHE_ENABLED`, `PUBLIC_CACHE_TTL`, `S3_ENDPOINT`, `IAM_URL`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE`, `S3_PUBLIC_BASE_URL` |
 | Runtime/bound at setup | `NODE_ENV`, `PORT`, `FRONTEND_URL`, `CORS_ORIGIN`, `MCP_HTTP_ENABLED`, `SENTRY_DSN`, `WEB_AUTHN_RP_ID`, `WEB_AUTHN_ORIGIN`, `WEB_AUTHN_RP_NAME` |
 | Bootstrap seeding | `ADMIN_EMAIL`, `ADMIN_PASSWORD` |
-| Deploy/CI | `NETLIFY_DEPLOY_KEYS_*`, `NETLIFY_BUILD_HOOK_*` |
+| Deploy/CI (GitHub Actions) | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` |
 | Legacy — retire | `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `PAYSTACK_SECRET_KEY` |
 
 These cannot be moved without a boot-order refactor: the app must have a DB connection and

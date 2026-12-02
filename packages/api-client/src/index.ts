@@ -86,7 +86,7 @@ const normalizeOrigin = (origin?: string): string => {
  * API origin.
  *
  * Defaults to **same-origin (empty)** so requests go to the app's own domain and
- * are forwarded by the Netlify `/v1/*` proxy. This matters because the backend
+ * are forwarded by the Vercel `/v1/*` proxy. This matters because the backend
  * sets the refresh token as a host-only, `SameSite=Strict` cookie: a
  * cross-origin call to `api.angisoft.co.ke` from `admin.angisoft.co.ke` would
  * never send it, so silent refresh would fail and sessions would die on reload.

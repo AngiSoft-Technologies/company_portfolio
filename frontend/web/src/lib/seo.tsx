@@ -1,6 +1,5 @@
 // Shared SEO constants and JSON-LD builders for the public site.
-// SITE_URL must match the canonical host emitted by vite.config.ts —
-// Netlify 301s the apex to www.
+// SITE_URL must match the canonical host emitted by vite.config.ts.
 import React from 'react';
 
 export const SITE_URL = 'https://www.angisoft.co.ke';

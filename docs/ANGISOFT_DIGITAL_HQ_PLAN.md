@@ -36,7 +36,7 @@ All backed by a single PostgreSQL database, a single API, shared TypeScript pack
 |-------|--------|----------|
 | **Monorepo structure** | ✅ Complete (Phases 0–4, 6; Phase 7 code complete) | pnpm + Turborepo, 10 shared packages, 2 frontend apps, 15 backend modules (100 API mounts) |
 | **Public website** | ✅ Implemented | 41 web route entries; content DB-driven; build-time prerender + generated sitemap (15 URLs) |
-| **Admin application** | ✅ Implemented | 86 admin route entries (legal-pages + notifications added in the final gap pass); same-origin `/v1/*` proxy configured in both Netlify apps; deployment re-verification remains open |
+| **Admin application** | ✅ Implemented | 86 admin route entries (legal-pages + notifications added in the final gap pass); same-origin `/v1/*` proxy configured in both Vercel apps; deployment re-verification remains open |
 | **Backend API** | ✅ Implemented (code) | 100 API mounts, 15 backend modules; effective-permission resolver wired through `requireAccess`/`requirePermission` |
 | **Database schema** | ✅ Rich (148 models) | Prisma 8 contract at `backend/src/prisma/contract.prisma`; Phase 7 schema applied live; HR additive migration still unapplied live |
 | **Authentication** | ✅ Implemented (code) | JWT + refresh cookies; MFA UI/endpoints; CSRF mounted; silent refresh relies on same-origin `/v1/*` proxy |
@@ -68,7 +68,7 @@ answers "where are we?" without reading code.
 
 The list below is the 2026-11-16 as-found inventory, retained for rationale only. Every item is closed in code per §2.2; current release gates live in `docs/PRODUCTION_READINESS.md`.
 
-1. **Admin API/auth integration broken** — admin app uses relative URLs, no Bearer token, no `/v1/*` proxy in `netlify.toml`
+1. **Admin API/auth integration broken** — admin app uses relative URLs, no Bearer token, no `/v1/*` rewrite in `frontend/admin/vercel.json`
 2. **Chatbot admin endpoints unguarded** — `GET /chatbot/conversations`, `GET /chatbot/conversations/:id`, `PUT /chatbot/conversations/:id` lack authentication
 3. **Privileged cache poisoning** — `publicJsonCache` varies by role via `optionalAuth`; authenticated unpublished responses can be served publicly
 4. **Tests hit production Neon** — `backend/test/integration.spec.ts` broadly deletes records; `pnpm test` currently unsafe
@@ -91,11 +91,11 @@ Every P0 blocker is closed in code. Each row names the file that proves it.
 | 0.4 | Cache never serves authenticated responses | `isCacheable()` in `shared/middleware/cache.ts` bails on any `Authorization` header or session cookie | → "public JSON cache isolation" |
 | 0.5 | Tests isolated from production | `connectionUrl.ts` requires `TEST_DATABASE_URL` when `NODE_ENV=test`; vitest forces test mode; `integration.spec.ts` skips when unset and validates the DB name; destructive deletes narrowed to test-owned rows | `vitest run` → 17 passed / 4 skipped |
 | 0.6 | Route shadowing fixed | `GET /admin` moved before `GET /:id` (bookings), `/staff` before `/:id` (projects), `/admin` before `/:id` (contact-enquiries) | → "route ordering" |
-| 0.7 | Admin API integration | `useCrud`, `saveJson`, logout, and every screen routed through `@angisoft/api-client` (Bearer + CSRF + refresh); `/v1/*` proxy added to **both** Netlify configs; `VITE_API_BASE_URL` removed so calls are same-origin | `docs/NETLIFY.md` §Routing |
+| 0.7 | Admin API integration | `useCrud`, `saveJson`, logout, and every screen routed through `@angisoft/api-client` (Bearer + CSRF + refresh); `/v1/*` proxy added to **both** Vercel configs; `VITE_API_BASE_URL` removed so calls are same-origin | `docs/VERCEL.md` |
 | 0.8 | AdminLogin retains the token | `setAccessToken(accessToken)` after login | `AdminLogin.tsx` |
 | + | API contract mismatches | 13 admin endpoints corrected (health, dashboards, ai-config, staff-access, staff/employees, bookings admin + stage/status, client-projects PATCH, chatbot) | §6 Content Coverage Ledger |
 | + | Guards no longer lock out roles | `requireAccess(permission, fallbackRoles)` replaces stacked role+permission guards | `shared/middleware/roles.ts` |
-| + | CI quality gate | lint → typecheck → test before build/deploy | `.github/workflows/netlify-deploy.yml` |
+| + | CI quality gate | lint → typecheck → test before build/deploy | `.github/workflows/quality-gate.yml` |
 
 ## 2.3 Phase 1 implementation record (2026-11-17)
 
@@ -260,7 +260,7 @@ A staff member can:
 | 0.4 | Isolate cached public responses from authenticated context | `publicJsonCache` bypasses `optionalAuth`; cache key excludes auth |
 | 0.5 | Add `TEST_DATABASE_URL` env; rewrite integration tests to use it | `pnpm test` never touches production Neon |
 | 0.6 | Fix route shadowing: move `/:id` after `/admin`, `/staff` in bookings, projects, contact-enquiries | Admin/staff list endpoints reachable |
-| 0.7 | Admin app: proxy `/v1/*` in `netlify.toml`; use `@angisoft/api-client` with Bearer token | Admin login retains access token; all admin calls authenticated |
+| 0.7 | Admin app: rewrite `/v1/*` in `frontend/admin/vercel.json`; use `@angisoft/api-client` with Bearer token | Admin login retains access token; all admin calls authenticated |
 | 0.8 | AdminLogin: store returned access token via `setAccessToken` | Session survives reload via refresh flow |
 
 ### Phase 1 — Unified Identity & Workspace Shell (Week 2–3)
@@ -629,7 +629,7 @@ Every document in the repository must carry one of these status badges at the to
 | `📜 HISTORICAL` | Read-only baseline; do not cite for current status | `ADMIN_AND_STAFF_CODEBASE_AUDIT.md`, `SYSTEM_REVIEW_AND_ROADMAP.md`, `SYSTEM_ARCHITECTURE.md`, `ARCHITECTURE.md` |
 | `💡 HYPOTHESIS` | Commercial ideation / content backlog only | `BRAND_EXPANSION_STRATEGY.md`, `CHATBOT_GUIDE.md`, `SERVICES_DATABASE.md` |
 | `✅ COMPLETE` | Milestone summary; frozen | `MILESTONE_PHASE_2.md`, `PHASE_2_COMPLETION.md`, `SESSION_SUMMARY.md`, `VERIFICATION_CHECKLIST.md`, `PROJECT_STATUS.md` |
-| `🛠 OPERATIONAL` | Current runbooks / references | `NETLIFY.md`, `TESTING_GUIDE.md`, `QUICK_REFERENCE.md`, `QUICK_START_PHASE_3.md`, `DOCUMENTATION_GUIDE.md`, `DOCUMENTATION_INDEX.md`, `REDIS_REMOVAL.md`, `.github/copilot-instructions.md` |
+| `🛠 OPERATIONAL` | Current runbooks / references | `VERCEL.md`, `TESTING_GUIDE.md`, `QUICK_REFERENCE.md`, `QUICK_START_PHASE_3.md`, `DOCUMENTATION_GUIDE.md`, `DOCUMENTATION_INDEX.md`, `REDIS_REMOVAL.md`, `.github/copilot-instructions.md` |
 
 ### Citation Hierarchy (for implementation claims)
 1. **Live code + Prisma contract** (`backend/src/prisma/contract.prisma`)
@@ -651,7 +651,7 @@ Every document in the repository must carry one of these status badges at the to
 | `BlogPost` vs `StaffBlog` | `BlogPost` = marketing blog; `StaffBlog` = staff publications; separate admin surfaces |
 | Service assignment | **Code complete**: `ServiceTeamMember` + canonical `services.update_assigned` with `checkAssigned()` in `services.ts`; additive migration `20261123050000_add_assignment_scope_models` is on disk but unapplied live |
 | Dashboard endpoint mismatch | `/v1/staff-dashboard` (backend) vs `/v1/admin/staff-dashboard` (frontend) → standardize on `/v1/staff-dashboard` |
-| Admin API base URL | Admin app **must** use `@angisoft/api-client`; API calls are **same-origin** through the Netlify `/v1/*` proxy — do **not** set `VITE_API_BASE_URL` (it would make the `SameSite=Strict` refresh cookie cross-site and break silent refresh) |
+| Admin API base URL | Admin app **must** use `@angisoft/api-client`; API calls are **same-origin** through the Vercel `/v1/*` proxy — do **not** set `VITE_API_BASE_URL` (it would make the `SameSite=Strict` refresh cookie cross-site and break silent refresh) |
 | Money as `Float` | Contract and all 44 live public numeric columns are `numeric(18,2)` (0 float/real/money columns, 2026-11-23 read-only Neon check); literal pre/post total comparison unverifiable (no baseline branch/snapshot), so that gate stays PARTIAL |
 | CI runs without checks | GitHub Actions must run `pnpm lint`, `pnpm typecheck`, `pnpm test` before deploy |
 
@@ -724,7 +724,7 @@ Phase 0 (§2.2), Phase 1 (§2.3), and Phase 2 code/schema delivery are complete.
 | `SESSION_SUMMARY.md` | Add `✅ COMPLETE` badge; freeze | ✅ COMPLETE |
 | `VERIFICATION_CHECKLIST.md` | Add `✅ COMPLETE` badge; freeze | ✅ COMPLETE |
 | `PROJECT_STATUS.md` | Add `✅ COMPLETE` badge; freeze | ✅ COMPLETE |
-| `NETLIFY.md` | Add `🛠 OPERATIONAL` badge; update admin proxy config | 🛠 OPERATIONAL |
+| `VERCEL.md` | Add `🛠 OPERATIONAL` badge; update admin proxy config | 🛠 OPERATIONAL |
 | `TESTING_GUIDE.md` | Add `🛠 OPERATIONAL` badge; update for test DB isolation | 🛠 OPERATIONAL |
 | `QUICK_REFERENCE.md` | Add `🛠 OPERATIONAL` badge; update URLs | 🛠 OPERATIONAL |
 | `QUICK_START_PHASE_3.md` | Add `🛠 OPERATIONAL` badge; align to Phase 1 tasks | 🛠 OPERATIONAL |
@@ -737,7 +737,7 @@ Phase 0 (§2.2), Phase 1 (§2.3), and Phase 2 code/schema delivery are complete.
 | `README.md` | Update architecture table to current monorepo; add `🛠 OPERATIONAL` badge | 🛠 OPERATIONAL |
 | `backend/README.md` | Update to module structure; add `🛠 OPERATIONAL` badge | 🛠 OPERATIONAL |
 | `frontend/web/README.md` | Update to `angisoft-web` structure; add `🛠 OPERATIONAL` badge | 🛠 OPERATIONAL |
-| `infrastructure/netlify/README.md` | Add `🛠 OPERATIONAL` badge | 🛠 OPERATIONAL |
+| `docs/VERCEL.md` | Add `🛠 OPERATIONAL` badge | 🛠 OPERATIONAL |
 
 ---
 
@@ -900,7 +900,7 @@ HTML 200 instead of 401 JSON, `api.angisoft.co.ke/v1/health` is 404 while
 `api.angisoft.co.ke/health` is 200, and `/v1/faqs` has no cache headers. The
 deployed API header reports `server: Fly/a0014a77a (2026-11-20)`, older than
 local HEAD. Both apps now ship a `public/_redirects` same-origin `/v1/*` proxy
-in addition to `netlify.toml`, so a redeploy is required before re-running
+in addition to `frontend/admin/vercel.json`, so a redeploy is required before re-running
 this checklist. Do not claim §17 green until all 7 checks pass after redeploy.
 
 After deploying, re-run the seed so `Permission` rows and role grants match the

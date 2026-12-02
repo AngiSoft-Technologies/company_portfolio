@@ -83,7 +83,7 @@ that all 59 get built.
 | 3.4 | Object/field subscriptions for Page, Instagram, Messenger | Real-time comments/DMs into the shared inbox | `parseMetaWebhook()` in `metaSocial.ts` + webhook router | PARTIAL | Ingest already normalises `messages`/`feed`/`comments`/`messaging` for both networks; subscription setup/inspection is still manual |
 | 3.5 | `/app/subscriptions` version inspection | Detect which Graph version each subscribed field is using | admin diagnostics | PLANNED | Log active subscription versions; alert on unexpected downgrade/upgrade |
 | 3.6 | Messenger webhook model (scoped IDs, messaging windows) | Correctly attribute Messenger/Instagram conversations | `parseMetaWebhook()` + `listMessengerConversations()`/`sendMetaMessage()` | PARTIAL — needs product decision | Scoped-ID attribution is implemented per Page/account. `computeWindowExpiresAt()`/`isWindowOpen()` currently cover **WhatsApp only**; Meta channels have no local window guard. Before enabling the bot mix, the owner must choose fail-closed vs fail-open for legacy Meta rows with `windowExpiresAt = null` (blocking them would interrupt existing conversations). Then add channel-aware durations (Messenger 24h, Instagram 7d) and tests. |
-| 3.7 | HTTPS callback with valid TLS | All Meta callbacks | Netlify + Fly endpoints | SHIPPED | Keep; never point a production webhook at a self-signed or localhost URL |
+| 3.7 | HTTPS callback with valid TLS | All Meta callbacks | Vercel + Fly endpoints | SHIPPED | Keep; never point a production webhook at a self-signed or localhost URL |
 
 ## 4. AI, MCP & Business Agent
 

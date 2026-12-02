@@ -24,9 +24,8 @@
   },
   "schedules": {
     "agent-runtime-sweep": {
-      "schedule": "* * * * *",
+      "schedule": "*/15 * * * *",
       "timezone": "UTC",
-      "jitter": 1,
       "function": "api/cron/agent-sweep"
     }
   },

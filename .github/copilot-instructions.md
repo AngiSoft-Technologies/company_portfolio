@@ -236,6 +236,6 @@ npm run dev
 - **Production secrets**: Use platform secret management (Render, Fly, etc.); never commit `.env`
 - **Database**: Use managed Postgres (Supabase, Neon) with automated backups
 - **File storage**: Cloudflare R2 (recommended) or AWS S3 with CDN (CloudFront)
-- **Frontend hosting**: Cloudflare Pages or Netlify with auto-deploy from main branch
+- **Frontend hosting**: Cloudflare Pages or Vercel with auto-deploy from main branch
 - **Email service**: Configure Zoho Mail SMTP credentials (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS) in production environment
 - **Monitoring**: Sentry captures backend errors; set up Datadog or similar for logs

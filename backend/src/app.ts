@@ -491,7 +491,7 @@ app.use('/v1/industries', industriesRouter());
 app.use('/v1/solutions', solutionsRouter());
 app.use('/health', healthRouter(prisma));
 // Compatibility alias: the health check was historically referenced as
-// `/v1/health` (and Netlify's SPA fallback answered it with HTML, masking the
+// `/v1/health` (and Vercel's SPA fallback answered it with HTML, masking the
 // 404). Keep both paths live so monitors using either URL keep working.
 app.use('/v1/health', healthRouter(prisma));
 

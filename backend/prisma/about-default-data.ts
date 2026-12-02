@@ -2356,7 +2356,7 @@ export const defaultAbout = {
 
                 technologies: [
                   'Railway',
-                  'Netlify',
+                  'Vercel',
                   'Supabase',
                 ],
               },
@@ -2455,7 +2455,7 @@ export const defaultAbout = {
                 technologies: [
                   'GitHub Actions',
                   'Railway Deployments',
-                  'Netlify Deployments',
+                  'Vercel Deployments',
                   'Firebase CLI',
                 ],
               },

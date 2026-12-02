@@ -260,7 +260,7 @@ console.log(data.recommendations); // [Service objects]
 
 - [ ] Set `OPENAI_API_KEY` or `HUGGINGFACE_API_KEY` in production `.env`
 - [ ] Run database migration: `npx prisma migrate deploy`
-- [ ] Update CORS_ORIGIN to include Netlify domain (if needed)
+- [ ] Update CORS_ORIGIN to include Vercel domain (if needed)
 - [ ] Test chat on staging environment
 - [ ] Set up Sentry logging for error tracking
 - [ ] Add rate limiting to `/v1/chatbot/chat` endpoint (optional)

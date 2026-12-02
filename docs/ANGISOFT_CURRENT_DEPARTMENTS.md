@@ -64,7 +64,7 @@
 
 ### Departments to AVOID creating from assumptions
 
-- **DevOps / Platform Engineering** — deploy scripts and Fly/Netlify infra exist, but no distinct team or seeded department.
+- **DevOps / Platform Engineering** — deploy scripts and Fly/Vercel infra exist, but no distinct team or seeded department.
 - **QA / Test Engineering** — tests exist as files (backend Vitest, `e2e/` Playwright); no dedicated function.
 - **Sales** — no `SALES` system-role enum value; sales pipeline is a workspace, not a seeded department (leads/opportunities/quotes live under CRM).
 - **Cybersecurity** — see §7.

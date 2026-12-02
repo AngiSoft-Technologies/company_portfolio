@@ -22,7 +22,6 @@ React + Vite single-page application for the AngiSoft Technologies public websit
 ```
 frontend/web/
 ├── public/              Static assets (sw.js registered via @angisoft/offline)
-├── netlify/             Netlify functions (if any)
 ├── src/
 │   ├── features/        Feature-based modules
 │   │   ├── marketing/   Public marketing pages (components/pages)
@@ -37,7 +36,7 @@ frontend/web/
 │   └── index.css        Tailwind import + CSS variables
 ├── index.html           Entry point
 ├── vite.config.ts       Vite + proxy (/v1 canonical, /uploads, /socket.io → :5000; /api is legacy compatibility)
-├── netlify.toml         Netlify config (redirects: /uploads/* → API, SPA fallback)
+├── vercel.json         Vercel rewrites and security headers
 └── package.json         angisoft-web
 ```
 
@@ -68,16 +67,17 @@ compatibility proxy only:
 VITE_API_BASE_URL=http://localhost:5000
 ```
 
-**Production hosting leaves this unset.** Netlify proxies `/v1/*` and
+**Production hosting leaves this unset.** Vercel proxies `/v1/*` and
 `/uploads/*` to the API, so API traffic is same-origin and the browser sends the
 `SameSite=Strict` refresh cookie. Setting an absolute base reintroduces
-cross-origin cookie breakage — see `docs/NETLIFY.md` §Routing.
+cross-origin cookie breakage — see `docs/VERCEL.md`.
 
 ## Deployment
 
-Deployed to **Netlify** via `.github/workflows/netlify-deploy.yml` on push to `main`.
+Deployed as the separate Vercel project `angisoft-web` from the `main` branch.
 
-Build config is in `../netlify.toml` — `npm ci && npm run build`, publishes `dist/`.
+Project root is `frontend/web`; Vercel builds the app's `build` script and
+publishes `dist/`. See `docs/VERCEL.md` for all project/domain assignments.
 
 ## Coding Conventions
 

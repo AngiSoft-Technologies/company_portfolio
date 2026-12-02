@@ -10,7 +10,7 @@ const normalizeOrigin = (origin?: string): string => {
   return origin.replace(/\/+$/, '').replace(/\/v1$/, '').replace(/\/api$/, '');
 };
 
-// Same-origin by default: API traffic goes through the app's own Netlify
+// Same-origin by default: API traffic goes through the app's own Vercel
 // `/v1/*` proxy, so the host-only SameSite=Strict refresh cookie is sent.
 // An explicit VITE_API_BASE_URL opts into cross-origin (no cookie auth).
 // Public uploads stay on the CDN via VITE_ASSET_BASE_URL.

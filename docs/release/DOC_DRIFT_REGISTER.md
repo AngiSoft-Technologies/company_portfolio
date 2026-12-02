@@ -15,7 +15,7 @@
 | 9 | robots.txt points to `https://angisoft.co.ke/sitemap.xml` | Points to `https://www.angisoft.co.ke/sitemap.xml` | `frontend/web/public/robots.txt:44` | Fixed in `PRODUCTION_READINESS.md` + CI guard |
 | 10 | 13 admin communications routers | 12 admin routers; 13th is public webhook router | `backend/src/app.ts:419-431` | Fixed in `PRODUCTION_READINESS.md` |
 | 11 | "Output-quality gates" | Score/grade attached to `AgentRun`, no enforced threshold | `agentRunner.ts:549-560,680` | Fixed in `AGENTS.md` |
-| 12 | Separate bundle-budget workflow | Bundle budget is a step in `netlify-deploy.yml`; only Lighthouse has its own workflow | `.github/workflows/netlify-deploy.yml:82-85` | Fixed in `PRODUCTION_READINESS.md` |
+| 12 | Separate bundle-budget workflow | Bundle budget runs in `quality-gate.yml`; Lighthouse has its own workflow | `.github/workflows/quality-gate.yml` | Fixed in `PRODUCTION_READINESS.md` |
 | 13 | `prisma generate` placeholder lives in `prisma.config.ts` | Placeholder is supplied by `connectionUrl.ts` | `backend/src/connectionUrl.ts:51-59` | Fixed in `AGENTS.md` |
 | 14 | 262 hardcoded hex/rgba values in feature CSS | Contradicts "never hardcode hex" rule | `ProductShowcase.css:277,365,382,394` | Tracked — UI work, requires design skill review |
 | 15 | Pre-paint locale/RTL supports all 21 locales | Only 6 locales, RTL only Arabic before React mounts | `frontend/web/index.html:32-41` | Tracked — UI work, requires design skill review |

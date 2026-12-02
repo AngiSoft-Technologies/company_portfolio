@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline secret scan that mirrors the blocking CI gate in
-# .github/workflows/netlify-deploy.yml.
+# .github/workflows/quality-gate.yml.
 #
 # Requirements: an already-installed gitleaks binary (v8.30.1 in CI). No network
 # access, API key, or dashboard access is used. Set GITLEAKS_BIN to an explicit
@@ -30,7 +30,7 @@ trap 'rm -rf "$SCAN_DIR"' EXIT
 git -C "$ROOT" ls-files -z | tar -C "$ROOT" --null -T - -cf - | tar -xf - -C "$SCAN_DIR"
 
 # New security files may still be untracked while this change is in review.
-for file in .gitleaksignore scripts/scan-secrets.sh .github/workflows/netlify-deploy.yml; do
+for file in .gitleaksignore scripts/scan-secrets.sh .github/workflows/quality-gate.yml; do
     if [ -f "$ROOT/$file" ]; then
         mkdir -p "$SCAN_DIR/$(dirname "$file")"
         cp "$ROOT/$file" "$SCAN_DIR/$file"

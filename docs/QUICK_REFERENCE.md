@@ -10,14 +10,14 @@
 Web (public site + client portal):  http://localhost:5173
 Admin (staff/ERP app):              http://localhost:5174
 Admin login:                        http://localhost:5174/login
-Backend API:                        http://localhost:5000/v1   (no /api alias; see docs/NETLIFY.md §Versioned API base)
+Backend API:                        http://localhost:5000/v1   (no /api alias)
 ```
 
 ### Production
 ```
 Web:        https://angisoft.co.ke
 Admin:      https://admin.angisoft.co.ke
-API:        https://api.angisoft.co.ke/v1   (browser apps call same-origin /v1/* via the Netlify proxy; see docs/NETLIFY.md §Routing)
+API:        https://api.angisoft.co.ke/v1   (Vercel; dashboard auth and daemon Redis checks remain; see docs/VERCEL.md)
 CDN uploads: https://cdn1.angisoft.co.ke/company-portfolio  (Tigris `angisoft-official` bucket)
 ```
 
@@ -72,6 +72,6 @@ pnpm perf:budget                               # bundle budgets
 pnpm test:e2e                                  # Playwright (no backend needed)
 ```
 
-Backend deploy: `fly deploy -a company-portfolio --local-only`.
+Backend deploy: use the gated Vercel workflow `.github/workflows/vercel-deploy.yml`.
 Migrations: `pnpm prisma:migrate` artifacts under `backend/migrations/app/`;
 production applies via Neon MCP + `refs/db.json` advance (see `BACKUP_RESTORE.md` / plan §11).
