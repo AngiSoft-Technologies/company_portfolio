@@ -256,6 +256,27 @@ async function loadAssignmentRows(
     };
   }
 
+  // These two assignment sources were added in the additive
+  // `20261123050000_add_assignment_scope_models` migration. Keep the access
+  // projection available on deployments where that migration has not yet been
+  // applied: missing assignment tables grant no scoped access, but must not
+  // turn the whole staff dashboard into an authorization error.
+  const optionalAssignmentRows = async <T,>(table: string, query: () => PromiseLike<T[]>): Promise<T[]> => {
+    try {
+      return await query();
+    } catch (error) {
+      let cause: any = error;
+      for (let depth = 0; cause && depth < 4; depth += 1, cause = cause.cause) {
+        const message = String(cause.message ?? '');
+        if (cause.code === '42P01' || /relation .* does not exist/i.test(message)) {
+          console.warn(`[effective-access] optional ${table} assignments unavailable; returning no scoped grants`);
+          return [];
+        }
+      }
+      throw error;
+    }
+  };
+
   const [ptm, pe, bookings, enquiries, publications, serviceAssignments, reviewAssignments] = await Promise.all([
     prisma.orm.public.ProductTeamMember
       .where({ employeeId })
@@ -277,14 +298,14 @@ async function loadAssignmentRows(
       .where({ authorId: employeeId })
       .select('id')
       .all(),
-    prisma.orm.public.ServiceTeamMember
+    optionalAssignmentRows('ServiceTeamMember', () => prisma.orm.public.ServiceTeamMember
       .where({ employeeId })
       .select('serviceId')
-      .all(),
-    prisma.orm.public.TestimonialReviewAssignment
+      .all()),
+    optionalAssignmentRows('TestimonialReviewAssignment', () => prisma.orm.public.TestimonialReviewAssignment
       .where({ employeeId })
       .select('testimonialId')
-      .all(),
+      .all()),
   ]);
 
   return {

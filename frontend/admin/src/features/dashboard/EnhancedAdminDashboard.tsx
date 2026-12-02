@@ -177,7 +177,7 @@ function CatalogueModal({ layout, onToggle, onClose, can }: { layout: Layout; on
 }
 
 export function EnhancedAdminDashboard() {
-  const { access, loading: accessLoading, can, isSuperAdmin } = useEffectiveAccess();
+  const { access, loading: accessLoading, error: accessError, can, isSuperAdmin, refresh: refreshAccess } = useEffectiveAccess();
   const [params, setParams] = useSearchParams();
   const range = (RANGES.find((r) => r.id === params.get('range'))?.id ?? '30d') as Range;
   const profileId = PROFILES.find((p) => p.id === params.get('view'))?.id ?? 'executive';
@@ -299,6 +299,16 @@ export function EnhancedAdminDashboard() {
   };
 
   if (accessLoading) return <Skeleton />;
+
+  if (!access && accessError) {
+    return (
+      <div className="mx-auto max-w-lg py-16">
+        <EmptyState icon={LuUsers} title="We couldn’t verify your access"
+          description="Your account’s permissions could not be loaded. Retry the check or sign in again."
+          action={<button type="button" onClick={() => void refreshAccess()} className="inline-flex min-h-10 items-center rounded-lg bg-[var(--color-primary)] px-4 font-medium text-white hover:opacity-90">Retry access check</button>} />
+      </div>
+    );
+  }
 
   if (!isExecutive) {
     return (

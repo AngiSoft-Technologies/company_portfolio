@@ -235,6 +235,7 @@ export default function staffDashboardRouter(prisma: Db) {
                     },
             });
         } catch (err: any) {
+            console.error('[staff-dashboard] effective-access failed', err);
             res.status(500).json({ error: 'Server error' });
         }
     });

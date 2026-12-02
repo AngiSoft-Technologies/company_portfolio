@@ -460,7 +460,7 @@ return (<>
           </select>
         )}
 
-        <LanguageSwitcher className="angi-header-control" label="Site language" />
+        <LanguageSwitcher className="angi-header-control angi-header-language" label="Site language" />
 
         <button
           type="button"
