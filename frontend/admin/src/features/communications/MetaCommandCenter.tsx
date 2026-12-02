@@ -180,6 +180,33 @@ function JsonPreview({ label, value }: { label: string; value: unknown }) {
   );
 }
 
+function PublishedContent({ value }: { value: unknown }) {
+  const root = isRecord(value) ? value : {};
+  const rows = Array.isArray(root.data) ? root.data.filter(isRecord) : [];
+  const count = (value: unknown) => {
+    if (typeof value === 'number') return value;
+    if (!isRecord(value)) return '—';
+    const summary = isRecord(value.summary) ? value.summary : {};
+    return typeof summary.total_count === 'number' ? summary.total_count : '—';
+  };
+  if (rows.length === 0) return <JsonPreview label="Published content" value={value} />;
+  return (
+    <div className="mt-3 overflow-x-auto">
+      <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">{String(root.network ?? 'Social')} published posts</p>
+      <Table<JsonRecord & { id: string }>
+        columns={[
+          { key: 'post', header: 'Post', render: (row) => <a className="text-[var(--color-primary)] underline" href={String(row.permalink_url ?? row.permalink ?? '#')} target="_blank" rel="noreferrer">{String(row.message ?? row.caption ?? row.id)}</a> },
+          { key: 'published', header: 'Published', render: (row) => String(row.created_time ?? row.timestamp ?? '—') },
+          { key: 'likes', header: 'Likes', render: (row) => count(row.likes ?? row.like_count) },
+          { key: 'comments', header: 'Comments', render: (row) => count(row.comments ?? row.comments_count) },
+          { key: 'shares', header: 'Shares', render: (row) => count(row.shares) },
+        ]}
+        rows={rows.map((row, index) => ({ ...row, id: String(row.id ?? index) }))}
+      />
+    </div>
+  );
+}
+
 function flagText(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
@@ -358,6 +385,8 @@ export default function MetaCommandCenter() {
   const [writeResult, setWriteResult] = useState<unknown>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
+  const [providerProbe, setProviderProbe] = useState<JsonRecord | null>(null);
+  const [probing, setProbing] = useState(false);
 
   const writeAllowed = can('communications.social.respond');
   const readStatus = statusByOperation.get(readOperation);
@@ -376,6 +405,22 @@ export default function MetaCommandCenter() {
   const activeToolDescription = activeToolRecord?.description;
   const writeStatus = statusByOperation.get(writeAction);
   const moderationAllowed = writeAllowed && writeStatus?.available === true;
+
+  const probeProviders = async () => {
+    setProbing(true);
+    try {
+      const result = await apiFetch(`${CAPABILITIES}/probe`, { method: 'POST', body: {} });
+      setProviderProbe(isRecord(result) ? result : null);
+      const checks = isRecord(result) && Array.isArray(result.checks) ? result.checks : [];
+      const allReachable = checks.length > 0 && checks.every((check) => isRecord(check) && check.reachable === true);
+      if (allReachable) toast.success('Meta and WhatsApp connections are reachable');
+      else toast.error('One or more Meta connections need attention');
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setProbing(false);
+    }
+  };
 
   const updateWriteField = (key: keyof WriteFields, value: string) => {
     setWriteFields((current) => ({ ...current, [key]: value }));
@@ -537,13 +582,34 @@ export default function MetaCommandCenter() {
       <Card>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Operation capabilities</h3>
-          <Button
-            variant="ghost"
-            onClick={() => void Promise.all([capabilities.reload(), operations.reload(), toolsResource.reload(), catalogReadiness.reload()])}
-          >
-            Refresh status
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void probeProviders()} disabled={probing}>
+              {probing ? 'Checking…' : 'Test Meta / WhatsApp'}
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => void Promise.all([capabilities.reload(), operations.reload(), toolsResource.reload(), catalogReadiness.reload()])}
+            >
+              Refresh status
+            </Button>
+          </div>
         </div>
+        {providerProbe && Array.isArray(providerProbe.checks) ? (
+          <div className="mb-3 grid gap-2 sm:grid-cols-2">
+            {providerProbe.checks.map((entry, index) => {
+              if (!isRecord(entry)) return null;
+              const reachable = entry.reachable === true;
+              return <div key={`${String(entry.provider)}-${index}`} className="rounded-lg border border-[var(--border)] p-3 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">{String(entry.provider ?? 'Provider')}</span>
+                  <CapabilityBadge label={reachable ? 'Reachable' : entry.configured === false ? 'Not configured' : 'Unavailable'} state={reachable} />
+                </div>
+                {typeof entry.detail === 'string' ? <p className="mt-1 text-xs text-[var(--text-muted)]">{entry.detail}</p> : null}
+                {typeof entry.displayPhoneNumber === 'string' ? <p className="mt-1 text-xs text-[var(--text-muted)]">{entry.displayPhoneNumber}{entry.verifiedName ? ` · ${String(entry.verifiedName)}` : ''}</p> : null}
+              </div>;
+            })}
+          </div>
+        ) : null}
         {capabilities.loading ? <p className="text-sm text-[var(--text-muted)]">Loading capabilities…</p> : null}
         {capabilities.error ? <p className="mb-2 text-sm text-[var(--danger-fg)]">{capabilities.error}</p> : null}
         <Table<CapabilityRow>
@@ -615,7 +681,9 @@ export default function MetaCommandCenter() {
           {operations.error ? <span className="text-xs text-[var(--danger-fg)]">{operations.error}</span> : null}
         </div>
         {readError ? <p className="mt-3 text-sm text-[var(--danger-fg)]">{readError}</p> : null}
-        {readResult !== null ? <JsonPreview label="Read result" value={readResult} /> : null}
+        {readResult !== null ? readOperation === 'published_content.read'
+          ? <PublishedContent value={readResult} />
+          : <JsonPreview label="Read result" value={readResult} /> : null}
       </Card>
 
       <Card>

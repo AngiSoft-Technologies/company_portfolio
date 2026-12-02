@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LuSparkles } from 'react-icons/lu';
 import { apiFetch } from '@/lib/adminApi';
 import { useEffectiveAccess } from '@/lib/permissions';
@@ -30,14 +30,18 @@ type SendMode = 'text' | 'template';
 /** Cross-channel conversation workspace with assignment, notes and AI assist. */
 export default function CommunicationsInbox() {
   const { can } = useEffectiveAccess();
+  const initialFilters = new URLSearchParams(window.location.search);
   const [conversations, setConversations] = useState<ApiRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ApiRow[]>([]);
   const [notes, setNotes] = useState<ApiRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasMoreConversations, setHasMoreConversations] = useState(false);
+  const [conversationOffset, setConversationOffset] = useState(0);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [channel, setChannel] = useState('ALL');
+  const [channel, setChannel] = useState(initialFilters.get('channel') || 'ALL');
+  const [accountId] = useState(initialFilters.get('accountId') || '');
   const [mode, setMode] = useState<SendMode>('text');
   const [text, setText] = useState('');
   const [templateName, setTemplateName] = useState('');
@@ -54,20 +58,32 @@ export default function CommunicationsInbox() {
   const grants = useResource<ApiRow>('/admin/communications/grants');
   const participants = useResource<ApiRow>(selectedId ? `/admin/communications/inbox/conversations/${selectedId}/participants` : null);
 
-  const loadConversations = async () => {
+  const loadConversations = useCallback(async (offset = 0, append = false) => {
     setLoading(true);
     try {
-      const result = await apiFetch('/admin/communications/inbox/conversations?limit=100');
+      const query = new URLSearchParams({ limit: '200', offset: String(offset) });
+      const selectedChannel = channel;
+      const selectedAccountId = accountId;
+      if (selectedChannel !== 'ALL') query.set('channel', selectedChannel);
+      if (selectedAccountId) query.set('accountId', selectedAccountId);
+      const result = await apiFetch(`/admin/communications/inbox/conversations?${query}`);
       const rows = listFrom(result, 'conversations');
-      setConversations(rows);
-      setSelectedId((current) => (current && rows.some((row) => String(row.id) === current) ? current : String(rows[0]?.id ?? '') || null));
+      const nextOffset = Number(valueFrom(result, 'nextOffset') ?? offset + rows.length);
+      if (append) {
+        setConversations((current) => [...current, ...rows]);
+      } else {
+        setConversations(rows);
+        setSelectedId((selected) => (selected && rows.some((row) => String(row.id) === selected) ? selected : String(rows[0]?.id ?? '') || null));
+      }
+      setConversationOffset(nextOffset);
+      setHasMoreConversations(valueFrom(result, 'hasMore') === true);
       setError(null);
     } catch (e) {
       setError((e as Error).message || 'Failed to load conversations');
     } finally {
       setLoading(false);
     }
-  };
+  }, [accountId, channel]);
 
   const loadMessages = async (id: string) => {
     setMessagesLoading(true);
@@ -81,7 +97,7 @@ export default function CommunicationsInbox() {
     }
   };
 
-  useEffect(() => { void loadConversations(); }, []);
+  useEffect(() => { void loadConversations(0, false); }, [loadConversations]);
   useEffect(() => {
     if (selectedId) void loadMessages(selectedId);
     else setMessages([]);
@@ -90,8 +106,11 @@ export default function CommunicationsInbox() {
   }, [selectedId]);
 
   const visible = useMemo(
-    () => conversations.filter((conversation) => channel === 'ALL' || conversationChannel(conversation) === channel),
-    [conversations, channel],
+    () => conversations.filter((conversation) =>
+      (channel === 'ALL' || conversationChannel(conversation) === channel)
+      && (!accountId || String(conversation.accountId ?? conversation.account?.id ?? '') === accountId),
+    ),
+    [conversations, channel, accountId],
   );
   const selected = conversations.find((conversation) => String(conversation.id) === selectedId) ?? null;
   const employeeOptions = useMemo(() => {
@@ -206,9 +225,9 @@ export default function CommunicationsInbox() {
       <PageHeader
         title="Unified Inbox"
         subtitle="Conversations from email, WhatsApp, Telegram and social channels — with assignment, notes and assisted replies."
-        actions={<Button variant="outline" onClick={() => void loadConversations()} disabled={loading}>Refresh</Button>}
+        actions={<Button variant="outline" onClick={() => void loadConversations(0, false)} disabled={loading}>Refresh</Button>}
       />
-      {error ? <ErrorNotice error={error} onRetry={() => void loadConversations()} /> : null}
+      {error ? <ErrorNotice error={error} onRetry={() => void loadConversations(0, false)} /> : null}
 
       <div className="flex flex-wrap gap-2">
         {CHANNEL_TABS.map((tab) => (
@@ -230,7 +249,10 @@ export default function CommunicationsInbox() {
       <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
         <Card className="max-h-[72vh] overflow-y-auto p-2">
           {loading ? <p className="py-10 text-center text-sm text-[var(--text-muted)]">Loading conversations…</p> : (
+          <>
             <ConversationList conversations={visible} selectedId={selectedId} onSelect={setSelectedId} />
+            {hasMoreConversations ? <Button className="mt-2 w-full" variant="outline" onClick={() => void loadConversations(conversationOffset, true)} disabled={loading}>Load older conversations</Button> : null}
+          </>
           )}
         </Card>
 

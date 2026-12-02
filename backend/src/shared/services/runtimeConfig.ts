@@ -178,6 +178,7 @@ export const CONFIG_REGISTRY: ConfigDefinition[] = [
   SECRET('Email / SMS / Zoho', 'ZOHO_CLIENT_ID', 'Zoho OAuth client id'),
   SECRET('Email / SMS / Zoho', 'ZOHO_CLIENT_SECRET', 'Zoho OAuth client secret'),
   SECRET('Email / SMS / Zoho', 'ZOHO_REFRESH_TOKEN', 'Zoho OAuth refresh token'),
+  SETTING('Email / SMS / Zoho', 'ZOHO_ORGANIZATION_ID', 'Zoho organization id used to discover organization mail groups'),
   SECRET('AI', 'OPENAI_API_KEY', 'OpenAI API key'),
   SECRET('AI', 'OPENAI_ADMIN_API_KEY', 'OpenAI admin API key'),
   SECRET('AI', 'AI_API_KEY', 'AI provider key (legacy env fallback)'),
@@ -193,6 +194,10 @@ export const CONFIG_REGISTRY: ConfigDefinition[] = [
   SETTING('Email / SMS / Zoho', 'ZOHO_REDIRECT_URI', 'Zoho OAuth redirect URI'),
   SETTING('Email / SMS / Zoho', 'ZOHO_ACCOUNTS_BASE', 'Zoho accounts OAuth base URL', 'https://accounts.zoho.com'),
   SETTING('Email / SMS / Zoho', 'ZOHO_MAIL_API_BASE', 'Zoho Mail API base URL', 'https://mail.zoho.com/api'),
+  SETTING('Email / SMS / Zoho', 'ZOHO_IMAP_HOST', 'Zoho IMAP TLS host (use the account data center host)', 'imappro.zoho.com'),
+  SETTING('Email / SMS / Zoho', 'ZOHO_IMAP_PORT', 'Zoho IMAP TLS port', '993'),
+  SETTING('Email / SMS / Zoho', 'ZOHO_POP3_HOST', 'Zoho POP3 TLS host (use the account data center host)', 'pop.zoho.com'),
+  SETTING('Email / SMS / Zoho', 'ZOHO_POP3_PORT', 'Zoho POP3 TLS port', '995'),
   SETTING('Email / SMS / Zoho', 'ZOHO_MAIL_USER_ID', 'Zoho Mail user id'),
   SETTING('Email / SMS / Zoho', 'ZOHO_MAIL_DOMAIN', 'Zoho Mail domain', 'angisoft.co.ke'),
   SETTING('Operations', 'OWNER_EMAIL', 'Owner notification address'),
@@ -235,8 +240,11 @@ export function getConfig(key: string, fallback = ''): string {
     return 'false';
   }
   const stored = store.get(key);
-  if (stored === undefined) return envFallback(key, effectiveFallback);
-  if (stored === PLACEHOLDER_SECRET) return '';
+  // Empty admin rows and setup placeholders mean "not supplied". Keep
+  // Vercel/Fly env values effective until a real vault value is saved.
+  if (stored === undefined || stored === '' || stored === PLACEHOLDER_SECRET) {
+    return envFallback(key, effectiveFallback);
+  }
   return stored;
 }
 
@@ -247,8 +255,7 @@ export function hasConfig(key: string): boolean {
 /** Read without registry defaults — used when a default would mask a fallback. */
 function getRawConfig(key: string): string {
   const stored = store.get(key);
-  if (stored === undefined) return envFallback(key);
-  if (stored === PLACEHOLDER_SECRET) return '';
+  if (stored === undefined || stored === '' || stored === PLACEHOLDER_SECRET) return envFallback(key);
   return stored;
 }
 

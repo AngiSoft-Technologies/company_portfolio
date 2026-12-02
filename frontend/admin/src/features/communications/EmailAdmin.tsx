@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '@/lib/adminApi';
 import { useEffectiveAccess } from '@/lib/permissions';
 import { toast } from '@angisoft/utils';
@@ -19,6 +20,7 @@ import {
 
 /** Zoho Mail OAuth, compose/send, sync, drafts and delegated send-as identities. */
 export default function EmailAdmin() {
+  const navigate = useNavigate();
   const { can } = useEffectiveAccess();
   const params = new URLSearchParams(window.location.search);
   const oauthStatus = params.get('oauth');
@@ -29,7 +31,10 @@ export default function EmailAdmin() {
   const [accountId, setAccountId] = useState('');
   const [sending, setSending] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [discovering, setDiscovering] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
+  const [protocolChecks, setProtocolChecks] = useState<Record<string, ApiRow>>({});
+  const [checkingProtocols, setCheckingProtocols] = useState<string | null>(null);
   const [sendAsOpen, setSendAsOpen] = useState(false);
   const [identity, setIdentity] = useState({ email: '', displayName: '', accountId: '' });
 
@@ -45,18 +50,18 @@ export default function EmailAdmin() {
   const connectionRows = listFrom(connections.data, 'connections');
   const draftRows = listFrom(drafts.data, 'drafts');
   const identityRows = listFrom(sendAs.data, 'sendAs', 'identities', 'emailSendAsIdentities');
+  const zohoConnection = connectionRows.find((row) => String(row.provider ?? '').toUpperCase() === 'ZOHO_MAIL');
 
   const startOAuth = async () => {
     setConnecting(true);
     try {
       const result = await apiFetch('/admin/communications/email/oauth/start', {
         method: 'POST',
-        body: { provider: 'ZOHO_MAIL' },
+        body: { provider: 'ZOHO_MAIL', connectionId: zohoConnection?.id ? String(zohoConnection.id) : undefined },
       });
       const url = valueFrom(result, 'url') ?? valueFrom(result, 'authUrl') ?? valueFrom(result, 'authorizationUrl');
       if (!url) throw new Error('Provider did not return an authorization URL');
-      window.open(String(url), '_blank', 'noopener,noreferrer');
-      toast.success('Complete authorization in the new tab');
+      window.location.assign(String(url));
     } catch (e) {
       toast.error((e as Error).message || 'Could not start OAuth');
     } finally {
@@ -81,16 +86,51 @@ export default function EmailAdmin() {
     }
   };
 
-  const syncMailbox = async (connectionId: string) => {
+  const syncMailbox = async (connectionId: string, selectedAccountId = accountId) => {
     setSyncing(connectionId);
     try {
-      await apiFetch(`/admin/communications/email/sync/${connectionId}`, { method: 'POST', body: {} });
-      toast.success('Mailbox sync started');
+      const result = await apiFetch(`/admin/communications/email/sync/${connectionId}`, { method: 'POST', body: { accountId: selectedAccountId || undefined } });
+      const count = Number(valueFrom(result, 'messages') ?? 0);
+      const hasMore = valueFrom(result, 'hasMore') === true;
+      toast.success(`Synced ${count} new emails${hasMore ? '. Sync again to continue loading older mail.' : '.'}`);
       await Promise.all([accounts.refresh(), connections.reload(), drafts.reload()]);
     } catch (e) {
       toast.error((e as Error).message || 'Sync failed');
     } finally {
       setSyncing(null);
+    }
+  };
+
+  const discoverMailboxes = async () => {
+    if (!zohoConnection?.id) return;
+    setDiscovering(true);
+    try {
+      const result = await apiFetch('/admin/communications/email/discover', {
+        method: 'POST', body: { connectionId: String(zohoConnection.id) },
+      });
+      const mailboxCount = Number(valueFrom(result, 'personalMailboxes') ?? 0);
+      const groupCount = Number(valueFrom(result, 'groups') ?? 0);
+      const groupsUnavailable = valueFrom(result, 'groupsUnavailable');
+      if (groupsUnavailable) toast.error(`Found ${mailboxCount} mailboxes. Group discovery needs attention: ${String(groupsUnavailable)}`);
+      else toast.success(`Found ${mailboxCount} mailboxes and ${groupCount} mail groups`);
+      await Promise.all([accounts.refresh(), connections.reload()]);
+    } catch (e) {
+      toast.error((e as Error).message || 'Could not discover Zoho mailboxes');
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const checkProtocols = async (mailboxId: string) => {
+    setCheckingProtocols(mailboxId);
+    try {
+      const result = await apiFetch('/admin/communications/email/protocols/check', { method: 'POST', body: { accountId: mailboxId } });
+      const protocols = valueFrom(result, 'protocols');
+      if (protocols && typeof protocols === 'object') setProtocolChecks((current) => ({ ...current, [mailboxId]: protocols as ApiRow }));
+    } catch (e) {
+      toast.error((e as Error).message || 'Zoho protocol check failed');
+    } finally {
+      setCheckingProtocols(null);
     }
   };
 
@@ -126,7 +166,7 @@ export default function EmailAdmin() {
         subtitle="Connect a Zoho mailbox, sync threads, compose authenticated mail and manage verified send-as identities."
         actions={<Button onClick={() => void startOAuth()} disabled={connecting || !can('communications.accounts.connect')}>{connecting ? 'Connecting…' : 'Connect Zoho mailbox'}</Button>}
       />
-      {oauthStatus ? <Card className="text-sm">{oauthStatus === 'success' ? <Badge tone="green">Mailbox connected</Badge> : <Badge tone="amber">OAuth returned: {oauthStatus}</Badge>}</Card> : null}
+      {oauthStatus ? <Card className="text-sm">{oauthStatus === 'success' ? <Badge tone="green">Zoho connected. Mailboxes have been discovered.</Badge> : <Badge tone="amber">Zoho authorization did not complete ({oauthStatus}). Check the connection and try again.</Badge>}</Card> : null}
       <div className="flex flex-wrap gap-2">
         <CapabilityBadge label="Read mail" state={can('communications.email.read')} />
         <CapabilityBadge label="Compose" state={can('communications.email.compose')} />
@@ -161,7 +201,10 @@ export default function EmailAdmin() {
           <Card>
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-semibold">Mailboxes</h2>
-              <Button variant="ghost" onClick={() => void accounts.refresh()} disabled={accounts.loading}>Refresh</Button>
+              <div className="flex gap-2">
+                {zohoConnection?.id ? <Button variant="outline" onClick={() => void discoverMailboxes()} disabled={discovering || !can('communications.email.manage')}>{discovering ? 'Discovering…' : 'Discover mailboxes'}</Button> : null}
+                <Button variant="ghost" onClick={() => void accounts.refresh()} disabled={accounts.loading}>Refresh</Button>
+              </div>
             </div>
             <ErrorNotice error={accounts.error} onRetry={() => void accounts.refresh()} />
             {accounts.loading ? <p className="text-sm text-[var(--text-muted)]">Loading…</p> : null}
@@ -169,15 +212,32 @@ export default function EmailAdmin() {
             <div className="space-y-2">
               {emailAccounts.map((account) => (
                 <div key={String(account.id)} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] p-3">
-                  <div>
-                    <div className="text-sm font-medium">{String(account.name ?? account.address ?? 'Mailbox')}</div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                      <span>{String(account.name ?? account.address ?? 'Mailbox')}</span>
+                      {account.config?.mailboxType === 'SHARED_GROUP' ? <Badge tone="blue">Group mailbox</Badge> : null}
+                    </div>
                     <div className="text-xs text-[var(--text-muted)]">{String(account.address ?? account.email ?? '')} · {String(account.syncStatus ?? account.status ?? '')}</div>
+                    {Array.isArray(account.config?.aliases) && account.config.aliases.length ? <div className="mt-1 text-xs text-[var(--text-muted)]">Aliases: {account.config.aliases.map(String).join(', ')}</div> : null}
+                    {Array.isArray(account.config?.members) && account.config.members.length ? <div className="mt-1 text-xs text-[var(--text-muted)]">{account.config.members.length} group members</div> : null}
+                    {protocolChecks[String(account.id)] ? <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                      {(['IMAP', 'POP3'] as const).map((protocol) => {
+                        const state = protocolChecks[String(account.id)][protocol] as ApiRow | undefined;
+                        return <span key={protocol} className={state?.reachable === true ? 'text-[var(--success-fg)]' : 'text-[var(--text-muted)]'} title={String(state?.detail ?? '')}>{protocol}: {state?.reachable === true ? 'connected' : String(state?.detail ?? 'unavailable')}</span>;
+                      })}
+                    </div> : null}
                   </div>
-                  {can('communications.email.manage') ? (
-                    <Button variant="outline" onClick={() => void syncMailbox(String(account.connectionId ?? account.connection?.id ?? ''))} disabled={syncing !== null || !account.connectionId && !account.connection?.id}>
-                      {syncing === String(account.connectionId ?? account.connection?.id) ? 'Syncing…' : 'Sync'}
-                    </Button>
-                  ) : null}
+                  <div className="flex shrink-0 gap-2">
+                    <Button variant="ghost" onClick={() => navigate(`/communications/inbox?channel=EMAIL&accountId=${encodeURIComponent(String(account.id))}`)} disabled={!can('communications.email.read')}>Open inbox</Button>
+                    {can('communications.email.manage') ? (
+                      <>
+                        <Button variant="outline" onClick={() => void checkProtocols(String(account.id))} disabled={checkingProtocols !== null}>{checkingProtocols === String(account.id) ? 'Checking…' : 'Check IMAP/POP3'}</Button>
+                        <Button variant="outline" onClick={() => { const selectedAccountId = String(account.id); setAccountId(selectedAccountId); void syncMailbox(String(account.connectionId ?? account.connection?.id ?? ''), selectedAccountId); }} disabled={syncing !== null || !account.connectionId && !account.connection?.id}>
+                          {syncing === String(account.connectionId ?? account.connection?.id) ? 'Syncing…' : 'Sync'}
+                        </Button>
+                      </>
+                    ) : null}
+                  </div>
                 </div>
               ))}
             </div>
@@ -186,7 +246,7 @@ export default function EmailAdmin() {
           <Card>
             <h2 className="mb-3 font-semibold">Connections & secrets</h2>
             <ErrorNotice error={connections.error} onRetry={() => void connections.reload()} />
-            {connectionRows.length === 0 ? <p className="py-4 text-center text-sm text-[var(--text-muted)]">No email connections.</p> : (
+            {connectionRows.filter((row) => /MAIL|ZOHO/i.test(String(row.provider ?? ''))).length === 0 ? <p className="py-4 text-center text-sm text-[var(--text-muted)]">Connect Zoho to discover personal mailboxes and organization groups.</p> : (
               <div className="space-y-2">
                 {connectionRows.filter((row) => /MAIL|ZOHO/i.test(String(row.provider ?? ''))).map((row) => (
                   <div key={String(row.id)} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-light)] py-2 text-sm">

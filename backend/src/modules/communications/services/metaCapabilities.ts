@@ -64,7 +64,7 @@ export const META_MCP_ENDPOINTS = {
   'mcp.whatsapp': { configKey: 'META_WHATSAPP_MCP_URL', url: 'https://mcp.facebook.com/whatsapp_business_tools' },
 } as const;
 
-type Requirement = 'systemUserToken' | 'pageAccessToken' | 'appId' | 'appSecret' | 'adAccount' | 'businessManager' | 'appReview' | 'mcpAds' | 'mcpSocial' | 'mcpWhatsapp' | 'threadsToken' | 'threadsUser';
+type Requirement = 'systemUserToken' | 'pageAccessToken' | 'appId' | 'appSecret' | 'adAccount' | 'businessManager' | 'appReview' | 'mcpToken' | 'mcpAds' | 'mcpSocial' | 'mcpWhatsapp' | 'threadsToken' | 'threadsUser';
 
 const OPERATION_REQUIREMENTS: Record<MetaOperation, Requirement[]> = {
   'pages.read': ['systemUserToken'],
@@ -90,9 +90,9 @@ const OPERATION_REQUIREMENTS: Record<MetaOperation, Requirement[]> = {
   // Write-like Meta operations require the explicit deployment-level grant.
   'threads.carousel.publish': ['threadsToken', 'threadsUser', 'appReview'],
   'threads.reply': ['threadsToken', 'threadsUser', 'appReview'],
-  'mcp.ads': ['mcpAds', 'systemUserToken'],
-  'mcp.social': ['mcpSocial', 'systemUserToken'],
-  'mcp.whatsapp': ['mcpWhatsapp', 'systemUserToken'],
+  'mcp.ads': ['mcpAds', 'mcpToken'],
+  'mcp.social': ['mcpSocial', 'mcpToken'],
+  'mcp.whatsapp': ['mcpWhatsapp', 'mcpToken'],
 };
 
 export interface MetaCapabilityStatus {
@@ -116,6 +116,7 @@ export function getMetaFeatureFlags() {
     adAccountConfigured: Boolean(getConfig('META_AD_ACCOUNT_ID')),
     businessManagerConfigured: Boolean(getConfig('META_BUSINESS_MANAGER_ID')),
     systemUserTokenConfigured: Boolean(getConfig('META_SYSTEM_USER_TOKEN')),
+    mcpAccessTokenConfigured: Boolean(getConfig('META_MCP_ACCESS_TOKEN') || getConfig('META_SYSTEM_USER_TOKEN')),
     pageAccessTokenConfigured: Boolean(getConfig('META_PAGE_ACCESS_TOKEN')),
     threadsTokenConfigured: Boolean(getConfig('THREADS_ACCESS_TOKEN')),
     threadsUserConfigured: Boolean(getConfig('THREADS_USER_ID')),
@@ -141,6 +142,7 @@ function requirementMet(requirement: Requirement, flags: ReturnType<typeof getMe
     case 'adAccount': return flags.adAccountConfigured;
     case 'businessManager': return flags.businessManagerConfigured;
     case 'appReview': return flags.appReviewGranted;
+    case 'mcpToken': return flags.mcpAccessTokenConfigured;
     case 'mcpAds': return Boolean(flags.mcpEndpoints.ads);
     case 'mcpSocial': return Boolean(flags.mcpEndpoints.social);
     case 'mcpWhatsapp': return Boolean(flags.mcpEndpoints.whatsapp);
@@ -318,8 +320,14 @@ export async function metaGraphRead(operation: MetaOperation, objectId: string, 
 }
 
 export async function listMetaPages() {
-  const businessManagerId = configuredId('META_BUSINESS_MANAGER_ID');
-  return metaGraphRead('pages.read', businessManagerId, 'id,name,username', { limit: 50 });
+  assertMetaOperation('pages.read');
+  const params = new URLSearchParams({ fields: 'id,name,username,instagram_business_account', limit: '50' });
+  const response = await fetch(`${graphBase()}/me/accounts?${params}`, {
+    headers: { Authorization: `Bearer ${graphToken()}` },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new ProviderConfigurationError(`Meta Page discovery failed (HTTP ${response.status})`);
+  return response.json().catch(() => ({}));
 }
 
 export async function getMetaInstagramAccount() {
@@ -425,9 +433,23 @@ export async function listMetaInstagramInsights(objectId?: string, days = 7) {
 }
 
 export async function listMetaPublishedContent(objectId?: string) {
-  const target = objectId || getConfig('META_FACEBOOK_PAGE_ID') || getConfig('META_INSTAGRAM_ACCOUNT_ID');
-  if (!target) throw new ProviderConfigurationError('No page/instagram account id configured for published content');
-  return metaGraphRead('published_content.read', String(target), 'id,message,caption,created_time,permalink_url', { limit: 25 });
+  assertMetaOperation('published_content.read');
+  const instagramId = getConfig('META_INSTAGRAM_ACCOUNT_ID');
+  const target = String(objectId || getConfig('META_FACEBOOK_PAGE_ID') || instagramId || '');
+  if (!target) throw new ProviderConfigurationError('No Facebook Page or Instagram account id configured');
+  if (!/^[A-Za-z0-9_.:-]+$/.test(target)) throw new ProviderConfigurationError('Invalid Meta account id');
+  const isInstagram = Boolean(instagramId && target === instagramId);
+  const edge = isInstagram ? 'media' : 'published_posts';
+  const fields = isInstagram
+    ? 'id,caption,media_type,media_url,permalink,timestamp,like_count,comments_count'
+    : 'id,message,created_time,permalink_url,shares,likes.limit(0).summary(true),comments.limit(0).summary(true)';
+  const params = new URLSearchParams({ fields, limit: '25' });
+  const response = await fetch(`${graphBase()}/${encodeURIComponent(target)}/${edge}?${params}`, {
+    headers: { Authorization: `Bearer ${graphToken()}` },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new ProviderConfigurationError(`Meta published content read failed (HTTP ${response.status})`);
+  return { network: isInstagram ? 'INSTAGRAM' : 'FACEBOOK', ...(await response.json().catch(() => ({}))) };
 }
 
 export async function listApprovedMetaTemplates() {

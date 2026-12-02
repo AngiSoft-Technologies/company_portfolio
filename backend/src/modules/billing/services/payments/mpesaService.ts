@@ -34,7 +34,13 @@ function baseUrl() {
 }
 
 export function isConfigured() {
-    return Boolean(getConfig('MPESA_CONSUMER_KEY') && getConfig('MPESA_CONSUMER_SECRET'));
+    const hasSandboxShortcode = baseUrl() === SANDBOX_BASE;
+    return Boolean(
+        getConfig('MPESA_CONSUMER_KEY')
+        && getConfig('MPESA_CONSUMER_SECRET')
+        && getConfig('MPESA_PASSKEY')
+        && (getConfig('MPESA_SHORTCODE') || hasSandboxShortcode),
+    );
 }
 
 /** One delayed status query per STK push — never a polling loop. */
@@ -115,6 +121,7 @@ async function fetchAccessToken(): Promise<string> {
     const res = await fetch(`${baseUrl()}/oauth/v1/generate?grant_type=client_credentials`, {
         method: 'GET',
         headers: { Authorization: `Basic ${basic}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(20_000),
     });
     const json = jsonRecord(await res.json().catch(() => ({})));
     if (!res.ok || typeof json.access_token !== 'string') {
@@ -151,6 +158,7 @@ async function post(path: string, payload: JsonRecord): Promise<JsonRecord> {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(25_000),
     });
     const json = jsonRecord(await res.json().catch(() => ({})));
     if (!res.ok) throw new Error(`M-Pesa request failed (${res.status})`);
@@ -187,7 +195,8 @@ export async function initStkPush(opts: {
             CallBackURL: callbackUrl,
             AccountReference: String(opts.reference || 'ANGISOFT').slice(0, 12),
             TransactionDesc: String(opts.description || 'Payment').slice(0, 13)
-        })
+        }),
+        signal: AbortSignal.timeout(25_000),
     });
 
     const json = jsonRecord(await res.json().catch(() => ({})));

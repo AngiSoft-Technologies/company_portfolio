@@ -181,13 +181,11 @@ const MATRIX: MatrixDefinition[] = [
     label: 'PayPal',
     defaultFor: 'INTERNATIONAL',
     currencyPolicy: 'Settles in PAYPAL_CURRENCY; original invoice currency/amount preserved in metadata',
-    // Webhook verification is part of PayPal readiness: without the webhook id
-    // we cannot settle/correct captures safely, so the rail fails closed.
-    configured: () => paypalConfigured() && paypalPayoutsConfigured() && Boolean(getConfig('PAYPAL_WEBHOOK_ID')),
-    unavailableReason: () => {
-      if (!paypalConfigured() || !paypalPayoutsConfigured()) return 'PayPal credentials are not configured';
-      return getConfig('PAYPAL_WEBHOOK_ID') ? undefined : 'PAYPAL_WEBHOOK_ID is required to verify PayPal webhooks';
-    },
+    // Collection, payouts and webhook verification have distinct credentials.
+    // A missing webhook id must not disable checkout when Orders credentials
+    // are valid; capability reasons below identify the specific unavailable flow.
+    configured: () => paypalConfigured(),
+    unavailableReason: () => paypalConfigured() ? undefined : 'PayPal checkout credentials are not configured',
     actions: {
       collect: true,
       refund: () => paypalPayoutsConfigured(),
@@ -202,9 +200,9 @@ const MATRIX: MatrixDefinition[] = [
       external_approval_required: true,
     },
     reasons: {
-      refund: 'PayPal credentials are not configured',
-      payout_b2c: 'PayPal credentials are not configured',
-      payout_b2b: 'PayPal credentials are not configured',
+      refund: 'PayPal payout credentials are not configured',
+      payout_b2c: 'PayPal payout credentials are not configured',
+      payout_b2b: 'PayPal payout credentials are not configured',
       webhook: 'PAYPAL_WEBHOOK_ID is required to verify PayPal webhooks',
       settlement: 'PayPal credentials are not configured',
     },

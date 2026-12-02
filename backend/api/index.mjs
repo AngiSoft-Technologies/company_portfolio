@@ -44974,6 +44974,7 @@ var CONFIG_REGISTRY = [
   SECRET("Email / SMS / Zoho", "ZOHO_CLIENT_ID", "Zoho OAuth client id"),
   SECRET("Email / SMS / Zoho", "ZOHO_CLIENT_SECRET", "Zoho OAuth client secret"),
   SECRET("Email / SMS / Zoho", "ZOHO_REFRESH_TOKEN", "Zoho OAuth refresh token"),
+  SETTING("Email / SMS / Zoho", "ZOHO_ORGANIZATION_ID", "Zoho organization id used to discover organization mail groups"),
   SECRET("AI", "OPENAI_API_KEY", "OpenAI API key"),
   SECRET("AI", "OPENAI_ADMIN_API_KEY", "OpenAI admin API key"),
   SECRET("AI", "AI_API_KEY", "AI provider key (legacy env fallback)"),
@@ -44989,6 +44990,10 @@ var CONFIG_REGISTRY = [
   SETTING("Email / SMS / Zoho", "ZOHO_REDIRECT_URI", "Zoho OAuth redirect URI"),
   SETTING("Email / SMS / Zoho", "ZOHO_ACCOUNTS_BASE", "Zoho accounts OAuth base URL", "https://accounts.zoho.com"),
   SETTING("Email / SMS / Zoho", "ZOHO_MAIL_API_BASE", "Zoho Mail API base URL", "https://mail.zoho.com/api"),
+  SETTING("Email / SMS / Zoho", "ZOHO_IMAP_HOST", "Zoho IMAP TLS host (use the account data center host)", "imappro.zoho.com"),
+  SETTING("Email / SMS / Zoho", "ZOHO_IMAP_PORT", "Zoho IMAP TLS port", "993"),
+  SETTING("Email / SMS / Zoho", "ZOHO_POP3_HOST", "Zoho POP3 TLS host (use the account data center host)", "pop.zoho.com"),
+  SETTING("Email / SMS / Zoho", "ZOHO_POP3_PORT", "Zoho POP3 TLS port", "995"),
   SETTING("Email / SMS / Zoho", "ZOHO_MAIL_USER_ID", "Zoho Mail user id"),
   SETTING("Email / SMS / Zoho", "ZOHO_MAIL_DOMAIN", "Zoho Mail domain", "angisoft.co.ke"),
   SETTING("Operations", "OWNER_EMAIL", "Owner notification address"),
@@ -45022,14 +45027,14 @@ function getConfig(key, fallback = "") {
     return "false";
   }
   const stored = store.get(key);
-  if (stored === void 0) return envFallback(key, effectiveFallback);
-  if (stored === PLACEHOLDER_SECRET) return "";
+  if (stored === void 0 || stored === "" || stored === PLACEHOLDER_SECRET) {
+    return envFallback(key, effectiveFallback);
+  }
   return stored;
 }
 function getRawConfig(key) {
   const stored = store.get(key);
-  if (stored === void 0) return envFallback(key);
-  if (stored === PLACEHOLDER_SECRET) return "";
+  if (stored === void 0 || stored === "" || stored === PLACEHOLDER_SECRET) return envFallback(key);
   return stored;
 }
 var META_GRAPH_VERSION_PATTERN = /^v\d+(?:\.\d+)+$/;
@@ -48000,7 +48005,10 @@ function baseUrl() {
   return env3 === "production" || env3 === "live" ? PRODUCTION_BASE : SANDBOX_BASE;
 }
 function isConfigured3() {
-  return Boolean(getConfig("MPESA_CONSUMER_KEY") && getConfig("MPESA_CONSUMER_SECRET"));
+  const hasSandboxShortcode = baseUrl() === SANDBOX_BASE;
+  return Boolean(
+    getConfig("MPESA_CONSUMER_KEY") && getConfig("MPESA_CONSUMER_SECRET") && getConfig("MPESA_PASSKEY") && (getConfig("MPESA_SHORTCODE") || hasSandboxShortcode)
+  );
 }
 var MPESA_STK_RECOVERY_QUEUE = "mpesa-stk-recovery";
 var MPESA_STK_RECOVERY_DELAY_MS = 7 * 60 * 1e3;
@@ -48049,7 +48057,8 @@ async function fetchAccessToken() {
   const basic = Buffer.from(`${key}:${secret}`).toString("base64");
   const res = await fetch(`${baseUrl()}/oauth/v1/generate?grant_type=client_credentials`, {
     method: "GET",
-    headers: { Authorization: `Basic ${basic}`, Accept: "application/json" }
+    headers: { Authorization: `Basic ${basic}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(2e4)
   });
   const json5 = jsonRecord(await res.json().catch(() => ({})));
   if (!res.ok || typeof json5.access_token !== "string") {
@@ -48096,7 +48105,8 @@ async function initStkPush(opts) {
       CallBackURL: callbackUrl,
       AccountReference: String(opts.reference || "ANGISOFT").slice(0, 12),
       TransactionDesc: String(opts.description || "Payment").slice(0, 13)
-    })
+    }),
+    signal: AbortSignal.timeout(25e3)
   });
   const json5 = jsonRecord(await res.json().catch(() => ({})));
   if (json5.ResponseCode !== "0" || !json5.CheckoutRequestID) {
@@ -49525,13 +49535,11 @@ var MATRIX = [
     label: "PayPal",
     defaultFor: "INTERNATIONAL",
     currencyPolicy: "Settles in PAYPAL_CURRENCY; original invoice currency/amount preserved in metadata",
-    // Webhook verification is part of PayPal readiness: without the webhook id
-    // we cannot settle/correct captures safely, so the rail fails closed.
-    configured: () => isConfigured5() && isConfigured6() && Boolean(getConfig("PAYPAL_WEBHOOK_ID")),
-    unavailableReason: () => {
-      if (!isConfigured5() || !isConfigured6()) return "PayPal credentials are not configured";
-      return getConfig("PAYPAL_WEBHOOK_ID") ? void 0 : "PAYPAL_WEBHOOK_ID is required to verify PayPal webhooks";
-    },
+    // Collection, payouts and webhook verification have distinct credentials.
+    // A missing webhook id must not disable checkout when Orders credentials
+    // are valid; capability reasons below identify the specific unavailable flow.
+    configured: () => isConfigured5(),
+    unavailableReason: () => isConfigured5() ? void 0 : "PayPal checkout credentials are not configured",
     actions: {
       collect: true,
       refund: () => isConfigured6(),
@@ -49546,9 +49554,9 @@ var MATRIX = [
       external_approval_required: true
     },
     reasons: {
-      refund: "PayPal credentials are not configured",
-      payout_b2c: "PayPal credentials are not configured",
-      payout_b2b: "PayPal credentials are not configured",
+      refund: "PayPal payout credentials are not configured",
+      payout_b2c: "PayPal payout credentials are not configured",
+      payout_b2b: "PayPal payout credentials are not configured",
       webhook: "PAYPAL_WEBHOOK_ID is required to verify PayPal webhooks",
       settlement: "PayPal credentials are not configured"
     }
@@ -53177,7 +53185,7 @@ function path(template, configKey, fallback) {
 function sign(timestamp5, body) {
   return createHmac("sha256", getConfig("PESAFLOW_API_SECRET")).update(`${timestamp5}.${body}`).digest("hex");
 }
-async function request2(method, endpoint, body, idempotencyKey) {
+async function request2(method, endpoint2, body, idempotencyKey) {
   assertConfigured2();
   const baseUrl2 = getConfig("PESAFLOW_BASE_URL").replace(/\/+$/, "");
   const rawBody = body ? JSON.stringify(body) : "";
@@ -53185,7 +53193,7 @@ async function request2(method, endpoint, body, idempotencyKey) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS2);
   try {
-    const response = await fetch(`${baseUrl2}${endpoint}`, {
+    const response = await fetch(`${baseUrl2}${endpoint2}`, {
       method,
       signal: controller.signal,
       headers: {
@@ -53235,11 +53243,11 @@ async function settlements(input = {}) {
   if (input.periodStart) query.set("from", input.periodStart);
   if (input.periodEnd) query.set("to", input.periodEnd);
   if (input.financeAccountId) query.set("account", input.financeAccountId);
-  const endpoint = path("", "PESAFLOW_SETTLEMENT_PATH", "/v1/settlements");
+  const endpoint2 = path("", "PESAFLOW_SETTLEMENT_PATH", "/v1/settlements");
   const queryString = query.toString();
   const response = await request2(
     "GET",
-    `${endpoint}${queryString ? `?${queryString}` : ""}`
+    `${endpoint2}${queryString ? `?${queryString}` : ""}`
   );
   return Array.isArray(response?.data) ? response.data : Array.isArray(response?.settlements) ? response.settlements : Array.isArray(response) ? response : [];
 }
@@ -57157,15 +57165,15 @@ function toObjectKey(key) {
 function region() {
   return env2("S3_REGION") || env2("AWS_REGION") || "auto";
 }
-function isTigrisEndpoint(endpoint) {
-  return /tigris\.|t3\.|storage\.dev/i.test(endpoint);
+function isTigrisEndpoint(endpoint2) {
+  return /tigris\.|t3\.|storage\.dev/i.test(endpoint2);
 }
 function isConfigured7() {
-  const endpoint = endpointUrl();
+  const endpoint2 = endpointUrl();
   const accessKey = accessKeyId();
   const secretKey = secretAccessKey();
   const bucket = bucketName();
-  return Boolean(endpoint && accessKey && secretKey && bucket);
+  return Boolean(endpoint2 && accessKey && secretKey && bucket);
 }
 function publicReadAcl() {
   return isTigrisEndpoint(endpointUrl()) ? { ACL: "public-read" } : {};
@@ -57178,11 +57186,11 @@ function resolveForcePathStyle() {
   return !!endpointUrl();
 }
 function client() {
-  const endpoint = endpointUrl();
+  const endpoint2 = endpointUrl();
   const accessKey = accessKeyId();
   const secretKey = secretAccessKey();
   return new S3Client({
-    endpoint: endpoint || void 0,
+    endpoint: endpoint2 || void 0,
     region: region(),
     credentials: accessKey && secretKey ? { accessKeyId: accessKey, secretAccessKey: secretKey } : void 0,
     forcePathStyle: resolveForcePathStyle()
@@ -57197,9 +57205,9 @@ function getBucket() {
 function publicBaseUrl() {
   const explicit = env2("S3_PUBLIC_BASE_URL");
   if (explicit) return explicit.replace(/\/+$/g, "");
-  const endpoint = endpointUrl();
+  const endpoint2 = endpointUrl();
   const bucket = bucketName();
-  if (endpoint && bucket && isTigrisEndpoint(endpoint)) {
+  if (endpoint2 && bucket && isTigrisEndpoint(endpoint2)) {
     return `https://${bucket}.t3.tigrisbucket.io`;
   }
   return "";
@@ -73170,9 +73178,9 @@ var OPERATION_REQUIREMENTS = {
   // Write-like Meta operations require the explicit deployment-level grant.
   "threads.carousel.publish": ["threadsToken", "threadsUser", "appReview"],
   "threads.reply": ["threadsToken", "threadsUser", "appReview"],
-  "mcp.ads": ["mcpAds", "systemUserToken"],
-  "mcp.social": ["mcpSocial", "systemUserToken"],
-  "mcp.whatsapp": ["mcpWhatsapp", "systemUserToken"]
+  "mcp.ads": ["mcpAds", "mcpToken"],
+  "mcp.social": ["mcpSocial", "mcpToken"],
+  "mcp.whatsapp": ["mcpWhatsapp", "mcpToken"]
 };
 function allowlistedMcpEndpoint(configKey, allowedUrl) {
   const configured = String(getConfig(configKey) || "").trim().replace(/\/+$/, "");
@@ -73185,6 +73193,7 @@ function getMetaFeatureFlags() {
     adAccountConfigured: Boolean(getConfig("META_AD_ACCOUNT_ID")),
     businessManagerConfigured: Boolean(getConfig("META_BUSINESS_MANAGER_ID")),
     systemUserTokenConfigured: Boolean(getConfig("META_SYSTEM_USER_TOKEN")),
+    mcpAccessTokenConfigured: Boolean(getConfig("META_MCP_ACCESS_TOKEN") || getConfig("META_SYSTEM_USER_TOKEN")),
     pageAccessTokenConfigured: Boolean(getConfig("META_PAGE_ACCESS_TOKEN")),
     threadsTokenConfigured: Boolean(getConfig("THREADS_ACCESS_TOKEN")),
     threadsUserConfigured: Boolean(getConfig("THREADS_USER_ID")),
@@ -73216,6 +73225,8 @@ function requirementMet(requirement, flags) {
       return flags.businessManagerConfigured;
     case "appReview":
       return flags.appReviewGranted;
+    case "mcpToken":
+      return flags.mcpAccessTokenConfigured;
     case "mcpAds":
       return Boolean(flags.mcpEndpoints.ads);
     case "mcpSocial":
@@ -73373,8 +73384,14 @@ async function metaGraphRead(operation, objectId, fields, opts = {}) {
   return response.json().catch(() => ({}));
 }
 async function listMetaPages() {
-  const businessManagerId = configuredId("META_BUSINESS_MANAGER_ID");
-  return metaGraphRead("pages.read", businessManagerId, "id,name,username", { limit: 50 });
+  assertMetaOperation("pages.read");
+  const params = new URLSearchParams({ fields: "id,name,username,instagram_business_account", limit: "50" });
+  const response = await fetch(`${graphBase2()}/me/accounts?${params}`, {
+    headers: { Authorization: `Bearer ${graphToken()}` },
+    signal: AbortSignal.timeout(2e4)
+  });
+  if (!response.ok) throw new ProviderConfigurationError(`Meta Page discovery failed (HTTP ${response.status})`);
+  return response.json().catch(() => ({}));
 }
 async function getMetaInstagramAccount() {
   const accountId = configuredId("META_INSTAGRAM_ACCOUNT_ID");
@@ -73461,9 +73478,21 @@ async function listMetaInstagramInsights(objectId, days = 7) {
   return response.json().catch(() => ({}));
 }
 async function listMetaPublishedContent(objectId) {
-  const target = objectId || getConfig("META_FACEBOOK_PAGE_ID") || getConfig("META_INSTAGRAM_ACCOUNT_ID");
-  if (!target) throw new ProviderConfigurationError("No page/instagram account id configured for published content");
-  return metaGraphRead("published_content.read", String(target), "id,message,caption,created_time,permalink_url", { limit: 25 });
+  assertMetaOperation("published_content.read");
+  const instagramId = getConfig("META_INSTAGRAM_ACCOUNT_ID");
+  const target = String(objectId || getConfig("META_FACEBOOK_PAGE_ID") || instagramId || "");
+  if (!target) throw new ProviderConfigurationError("No Facebook Page or Instagram account id configured");
+  if (!/^[A-Za-z0-9_.:-]+$/.test(target)) throw new ProviderConfigurationError("Invalid Meta account id");
+  const isInstagram = Boolean(instagramId && target === instagramId);
+  const edge = isInstagram ? "media" : "published_posts";
+  const fields = isInstagram ? "id,caption,media_type,media_url,permalink,timestamp,like_count,comments_count" : "id,message,created_time,permalink_url,shares,likes.limit(0).summary(true),comments.limit(0).summary(true)";
+  const params = new URLSearchParams({ fields, limit: "25" });
+  const response = await fetch(`${graphBase2()}/${encodeURIComponent(target)}/${edge}?${params}`, {
+    headers: { Authorization: `Bearer ${graphToken()}` },
+    signal: AbortSignal.timeout(2e4)
+  });
+  if (!response.ok) throw new ProviderConfigurationError(`Meta published content read failed (HTTP ${response.status})`);
+  return { network: isInstagram ? "INSTAGRAM" : "FACEBOOK", ...await response.json().catch(() => ({})) };
 }
 async function listApprovedMetaTemplates() {
   const wabaId = configuredId("META_WHATSAPP_BUSINESS_ACCOUNT_ID", getConfig("META_BUSINESS_MANAGER_ID"));
@@ -73671,8 +73700,8 @@ async function listThreadsInsights(threadId, days = 7) {
     params.set("since", String(since3));
     params.set("until", String(until));
   }
-  const endpoint = threadId ? `${THREADS_GRAPH_BASE}/${encodeURIComponent(target)}/insights` : `${THREADS_GRAPH_BASE}/${encodeURIComponent(target)}/threads_insights`;
-  const response = await fetch(`${endpoint}?${params.toString()}`, {
+  const endpoint2 = threadId ? `${THREADS_GRAPH_BASE}/${encodeURIComponent(target)}/insights` : `${THREADS_GRAPH_BASE}/${encodeURIComponent(target)}/threads_insights`;
+  const response = await fetch(`${endpoint2}?${params.toString()}`, {
     headers: { Authorization: `Bearer ${threadsToken()}` },
     signal: AbortSignal.timeout(2e4)
   });
@@ -74121,6 +74150,52 @@ function communicationsCapabilitiesRouter(prisma) {
   router5.get("/meta", requireAccess("communications.overview.view", [...VIEW_ACCESS]), (_req, res) => {
     res.json(listMetaCapabilities());
   });
+  router5.post("/meta/probe", requireAccess("communications.overview.view", [...VIEW_ACCESS]), async (_req, res) => {
+    const checks = [];
+    const startedAt = Date.now();
+    try {
+      const pages = await listMetaPages();
+      const pageRows = Array.isArray(pages?.data) ? pages.data : Array.isArray(pages) ? pages : [];
+      checks.push({ provider: "META_GRAPH", configured: true, reachable: true, accounts: pageRows.length });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message.slice(0, 160) : "Meta Graph read failed";
+      checks.push({ provider: "META_GRAPH", configured: !/not configured|missing .*token/i.test(detail), reachable: false, detail });
+    }
+    const configuredPhoneId = String(getConfig("WHATSAPP_PHONE_NUMBER_ID") || "").trim();
+    const rawTokens = getConfig("WHATSAPP_ACCESS_TOKENS");
+    let tokenMap = {};
+    if (rawTokens) {
+      try {
+        const parsed = typeof rawTokens === "string" ? JSON.parse(rawTokens) : rawTokens;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) tokenMap = parsed;
+      } catch {
+      }
+    }
+    const waToken = configuredPhoneId ? tokenMap[configuredPhoneId] || String(getConfig("WHATSAPP_ACCESS_TOKEN") || "") : String(getConfig("WHATSAPP_ACCESS_TOKEN") || Object.values(tokenMap)[0] || "");
+    const phoneId = configuredPhoneId || Object.keys(tokenMap)[0] || "";
+    if (!phoneId || !waToken) {
+      checks.push({ provider: "WHATSAPP_CLOUD", configured: false, reachable: false, detail: "Configure a phone number ID and matching WhatsApp access token." });
+    } else {
+      try {
+        const response = await fetch(`https://graph.facebook.com/${getMetaGraphVersion()}/${encodeURIComponent(phoneId)}?fields=id,display_phone_number,verified_name`, {
+          headers: { Authorization: `Bearer ${waToken}` },
+          signal: AbortSignal.timeout(12e3)
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const detail = String(payload?.error?.message || `WhatsApp Graph returned ${response.status}`).slice(0, 160);
+          checks.push({ provider: "WHATSAPP_CLOUD", configured: true, reachable: false, detail, providerStatus: response.status });
+        } else {
+          checks.push({ provider: "WHATSAPP_CLOUD", configured: true, reachable: true, phoneNumberId: payload?.id, displayPhoneNumber: payload?.display_phone_number, verifiedName: payload?.verified_name });
+        }
+      } catch (error) {
+        checks.push({ provider: "WHATSAPP_CLOUD", configured: true, reachable: false, detail: error instanceof Error ? error.message.slice(0, 160) : "WhatsApp Graph request failed" });
+      }
+    }
+    const result = { checks, latencyMs: Date.now() - startedAt };
+    await logAudit({ actorId: _req.user?.sub, actorRole: _req.user?.role, action: "communications.meta.probe", entity: "ProviderConnection", meta: { checks: checks.map(({ provider, configured, reachable }) => ({ provider, configured, reachable })) } });
+    return res.json(result);
+  });
   router5.get("/meta/operations", requireAccess("communications.overview.view", [...VIEW_ACCESS]), (_req, res) => {
     res.json({
       operations: listMetaCapabilities().operations,
@@ -74483,6 +74558,9 @@ var DEFAULT_SCOPES = [
   "ZohoMail.folders.READ",
   "ZohoMail.messages.READ",
   "ZohoMail.messages.CREATE",
+  "ZohoMail.organization.groups.READ",
+  "ZOHOMAIL.PROTOCOL.IMAP",
+  "ZOHOMAIL.PROTOCOL.POP",
   "openid",
   "profile",
   "email"
@@ -74491,7 +74569,7 @@ function accountsBase() {
   return String(getConfig("ZOHO_ACCOUNTS_BASE") || "https://accounts.zoho.com").replace(/\/+$/, "");
 }
 function apiBase() {
-  return String(getConfig("ZOHO_MAIL_API_BASE") || "https://mail.zoho.com/api").replace(/\/+$/, "");
+  return String(getConfig("ZOHO_MAIL_API_BASE") || "https://mail.zoho.com/api").replace(/\/+$/, "").replace(/\/api$/i, "");
 }
 function requiredConfig(key) {
   const value = getConfig(key);
@@ -74579,12 +74657,13 @@ async function resolveAccount(prisma, input) {
   const account = input.accountId ? await prisma.orm.public.CommunicationAccount.where({ id: input.accountId }).first().catch(() => null) : await prisma.orm.public.CommunicationAccount.where({ connectionId: input.connectionId }).first().catch(() => null);
   if (!account) throw new ProviderConfigurationError("Zoho mail account not found");
   const connectionId = String(input.connectionId || account.connectionId);
+  if (String(account.connectionId) !== connectionId) throw new ProviderConfigurationError("Zoho mail account does not belong to this connection");
   const connection = await prisma.orm.public.ProviderConnection.where({ id: connectionId }).first().catch(() => null);
   if (!connection) throw new ProviderConfigurationError("Zoho provider connection not found");
   return { account, connection, connectionId };
 }
 function resolveMailUserId(account, connection) {
-  const id = account?.externalId || connection?.externalAccountId || getConfig("ZOHO_MAIL_USER_ID");
+  const id = account?.config?.mailboxType === "SHARED_GROUP" ? connection?.config?.zohoPrimaryAccountId || connection?.externalAccountId || getConfig("ZOHO_MAIL_USER_ID") : account?.externalId || connection?.externalAccountId || getConfig("ZOHO_MAIL_USER_ID");
   if (!id) throw new ProviderConfigurationError("Zoho mail account id is not configured (ZOHO_MAIL_USER_ID)");
   return String(id);
 }
@@ -74627,31 +74706,213 @@ async function zohoFetchJson(url2, token) {
   if (!response.ok) throw sanitizedHttpError(response, "Zoho Mail API request failed");
   return response.json().catch(() => ({}));
 }
+function rowsFrom(payload, ...keys) {
+  if (Array.isArray(payload?.data)) return payload.data;
+  for (const key of keys) {
+    const value = payload?.data?.[key] ?? payload?.[key];
+    if (Array.isArray(value)) return value;
+  }
+  return [];
+}
+async function discoverZohoMailboxes(prisma, connectionId, actorId) {
+  const connection = await prisma.orm.public.ProviderConnection.where({ id: connectionId }).first().catch(() => null);
+  if (!connection || connection.provider !== "ZOHO_MAIL") throw new ProviderConfigurationError("Zoho Mail connection not found");
+  const token = await getZohoAccessToken(prisma, connectionId, actorId);
+  const accountsPayload = await zohoFetchJson(`${apiBase()}/api/accounts`, token);
+  const mailboxRows = rowsFrom(accountsPayload, "accounts");
+  const discovered = [];
+  for (const mailbox of mailboxRows) {
+    const externalId = String(mailbox.accountId ?? mailbox.id ?? "");
+    const address = String(mailbox.emailAddress ?? mailbox.email ?? mailbox.accountName ?? "");
+    if (!externalId || !address) continue;
+    const existing = await prisma.orm.public.CommunicationAccount.where({ connectionId, externalId }).first().catch(() => null);
+    const input = {
+      name: String(mailbox.accountName ?? address),
+      address,
+      externalId,
+      status: mailbox.accountStatus === false ? "INACTIVE" : "ACTIVE",
+      config: { ...existing?.config ?? {}, mailboxType: "PERSONAL", zohoAccountId: externalId },
+      updatedAt: ts()
+    };
+    const account = existing ? await prisma.orm.public.CommunicationAccount.where({ id: existing.id }).update(input) : await prisma.orm.public.CommunicationAccount.create({
+      id: newId(),
+      connectionId,
+      channel: "EMAIL",
+      provider: "ZOHO_MAIL",
+      ...input,
+      capabilities: { read: true, compose: true, sync: true },
+      createdById: actorId ?? connection.createdById ?? null,
+      createdAt: ts()
+    });
+    discovered.push(account);
+  }
+  const organizationId = String(getConfig("ZOHO_ORGANIZATION_ID") || "").trim();
+  let groups = [];
+  let groupsUnavailable = organizationId ? null : "ZOHO_ORGANIZATION_ID is not configured";
+  if (organizationId) {
+    try {
+      const groupPayload = await zohoFetchJson(`${apiBase()}/api/organization/${encodeURIComponent(organizationId)}/groups`, token);
+      groups = rowsFrom(groupPayload, "groups");
+      for (const group of groups) {
+        const groupId = String(group.zgid ?? group.groupId ?? "");
+        const address = String(group.emailId ?? group.emailAddress ?? "");
+        const externalId = groupId || address;
+        if (!externalId || !address) continue;
+        const existing = await prisma.orm.public.CommunicationAccount.where({ connectionId, externalId }).first().catch(() => null);
+        const input = {
+          name: String(group.name ?? address),
+          address,
+          externalId,
+          status: "ACTIVE",
+          config: {
+            ...existing?.config ?? {},
+            mailboxType: "SHARED_GROUP",
+            mailboxIdentifier: address,
+            groupId,
+            mailboxId: String(group.mailboxId ?? group.groupAdminSettings?.mailboxId ?? ""),
+            aliases: Array.isArray(group.aliasList) ? group.aliasList.map(String) : [],
+            members: Array.isArray(group.mailGroupMemberList) ? group.mailGroupMemberList.map((member) => String(member.memberEmailId ?? "")).filter(Boolean) : [],
+            streamsEnabled: Boolean(group.streamsEnabled)
+          },
+          updatedAt: ts()
+        };
+        const account = existing ? await prisma.orm.public.CommunicationAccount.where({ id: existing.id }).update(input) : await prisma.orm.public.CommunicationAccount.create({
+          id: newId(),
+          connectionId,
+          channel: "EMAIL",
+          provider: "ZOHO_MAIL",
+          ...input,
+          capabilities: { read: true, compose: true, sync: true, shared: true },
+          createdById: actorId ?? connection.createdById ?? null,
+          createdAt: ts()
+        });
+        discovered.push(account);
+      }
+    } catch (error) {
+      groupsUnavailable = error instanceof Error ? error.message : "Zoho group discovery failed";
+    }
+  }
+  await prisma.orm.public.ProviderConnection.where({ id: connectionId }).update({
+    externalAccountId: mailboxRows[0]?.accountId ?? mailboxRows[0]?.id ? String(mailboxRows[0].accountId ?? mailboxRows[0].id) : connection.externalAccountId,
+    config: {
+      ...connection.config ?? {},
+      ...mailboxRows[0]?.accountId ?? mailboxRows[0]?.id ? { zohoPrimaryAccountId: String(mailboxRows[0].accountId ?? mailboxRows[0].id) } : {},
+      zohoOrganizationId: organizationId || connection.config?.zohoOrganizationId || null
+    },
+    lastError: groupsUnavailable,
+    updatedAt: ts()
+  }).then(() => void 0, () => void 0);
+  return { accounts: discovered, personalMailboxes: mailboxRows.length, groups: groups.length, groupsUnavailable };
+}
 function normalizeZohoMessage(message2) {
   const receivedAt = message2.receivedTime || message2.date || message2.sentTime || null;
+  const content = message2.content;
+  const body = typeof content === "string" ? content : String(content?.textContent ?? content?.summary ?? content?.htmlContent ?? message2.summary ?? "");
   return {
     providerMessageId: String(message2.messageId ?? message2.id ?? ""),
     threadId: String(message2.threadId ?? message2.conversationId ?? message2.messageId ?? message2.id ?? ""),
     subject: String(message2.subject ?? "(no subject)"),
     from: String(message2.fromAddress ?? message2.senderAddress ?? ""),
     to: String(message2.toAddress ?? ""),
-    body: String(message2.content ?? message2.summary ?? ""),
+    body,
     timestamp: receivedAt ? tsMs(receivedAt) ? new Date(tsMs(receivedAt)).toISOString() : null : null,
     folderId: message2.folderId ? String(message2.folderId) : null,
     hasAttachment: Boolean(message2.hasAttachment || message2.attachment?.length),
     attachments: Array.isArray(message2.attachments) ? message2.attachments : []
   };
 }
+function readableEmailBody(value) {
+  return value.replace(/<\s*br\s*\/?>/gi, "\n").replace(/<\/(?:p|div|li|tr|h[1-6])\s*>/gi, "\n").replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").trim();
+}
 async function syncMailbox(prisma, connectionId, input = {}) {
   assertCapability("ZOHO_MAIL", "sync_inbox");
   const { account, connection } = await resolveAccount(prisma, { connectionId, accountId: input.accountId });
-  const mailUserId = resolveMailUserId(account, connection);
   const token = await getZohoAccessToken(prisma, connectionId, input.actorId);
   const limit = Math.min(Math.max(Number(input.limit) || 50, 1), 200);
+  if (account.config?.mailboxType === "SHARED_GROUP") {
+    const identifier = String(account.config?.mailboxIdentifier || account.address || account.externalId || "");
+    if (!identifier) throw new ProviderConfigurationError("Zoho shared mailbox identifier is missing");
+    const cursorRow = await prisma.orm.public.ExternalSyncCursor.where({ connectionId, resourceType: `zoho-shared:${account.externalId}` }).first().catch(() => null);
+    const params = new URLSearchParams({ start: "0", limit: String(limit), fields: "messageId,title,fromAddress,toAddress,summary,content,sender,timestamps,threadId,hasAttachments,group" });
+    if (cursorRow?.cursor) params.set("pageToken", String(cursorRow.cursor));
+    const payload = await zohoFetchJson(`${apiBase()}/api/v2/sharedmailbox/${encodeURIComponent(identifier)}/messages/all?${params}`, token);
+    const messages = rowsFrom(payload, "messages");
+    let synced2 = 0;
+    for (const raw2 of messages) {
+      let providerMessage = raw2.message ?? raw2;
+      const id = String(providerMessage.messageId ?? raw2.messageId ?? raw2.id ?? "");
+      if (!id) continue;
+      if (/^\d{1,19}$/.test(id)) {
+        try {
+          const detailPayload = await zohoFetchJson(
+            `${apiBase()}/api/v2/sharedmailbox/${encodeURIComponent(identifier)}/messages/${encodeURIComponent(id)}?includeAttachments=true`,
+            token
+          );
+          const detail = detailPayload?.data?.message ?? detailPayload?.message ?? detailPayload?.data;
+          if (detail && typeof detail === "object") providerMessage = { ...providerMessage, ...detail };
+        } catch {
+        }
+      }
+      const subject = String(providerMessage.title ?? providerMessage.subject ?? raw2.title ?? raw2.content?.title ?? "(no subject)");
+      const from = String(providerMessage.fromAddress ?? raw2.fromAddress ?? raw2.sender?.senderName ?? "");
+      const content = providerMessage.content ?? raw2.content;
+      const body = typeof content === "string" ? content : String(content?.textContent ?? content?.htmlContent ?? content?.summary ?? content?.htmlSummary ?? providerMessage.summary ?? raw2.summary ?? "");
+      const readableBody = readableEmailBody(body);
+      const timestamp5 = providerMessage.timestamps?.createdAt ?? providerMessage.createdAt ?? providerMessage.displayDate ?? raw2.timestamps?.createdAt ?? raw2.createdAt ?? null;
+      const threadId = String(providerMessage.conversationThreadId ?? providerMessage.threadId ?? raw2.threadId ?? id);
+      const conversation = await upsertConversation(prisma, {
+        accountId: account.id,
+        channel: "EMAIL",
+        externalThreadId: `email:group:${threadId}`,
+        subject,
+        sentAt: timestamp5,
+        preview: readableBody.slice(0, 200)
+      });
+      const { created } = await upsertMessage(prisma, {
+        conversationId: conversation.id,
+        providerMessageId: id,
+        direction: "INBOUND",
+        senderType: "CONTACT",
+        senderAddress: from,
+        bodyText: readableBody,
+        bodyRich: { type: "zoho_shared_mailbox", raw: providerMessage, attachments: providerMessage.attachments ?? raw2.attachments ?? [] },
+        deliveryStatus: "RECEIVED",
+        sentAt: timestamp5,
+        receivedAt: timestamp5,
+        metadata: { groupId: account.config?.groupId, mailboxIdentifier: identifier, to: providerMessage.toAddress ?? raw2.toAddress }
+      });
+      if (created) synced2 += 1;
+    }
+    const nextPageToken = payload?.data?.nextPageToken ?? payload?.nextPageToken ?? null;
+    const now = ts();
+    if (cursorRow) {
+      await prisma.orm.public.ExternalSyncCursor.where({ id: cursorRow.id }).update({
+        cursor: nextPageToken ? String(nextPageToken) : null,
+        lastSuccessAt: now,
+        lastError: null,
+        updatedAt: now
+      }).then(() => void 0, () => void 0);
+    } else {
+      await prisma.orm.public.ExternalSyncCursor.create({
+        id: newId(),
+        connectionId,
+        resourceType: `zoho-shared:${account.externalId}`,
+        cursor: nextPageToken ? String(nextPageToken) : null,
+        lastSuccessAt: now,
+        lastError: null,
+        metadata: { accountId: account.id },
+        createdAt: now,
+        updatedAt: now
+      }).then(() => void 0, () => void 0);
+    }
+    await prisma.orm.public.CommunicationAccount.where({ id: account.id }).update({ lastSyncAt: now, lastError: null, updatedAt: now }).then(() => void 0, () => void 0);
+    return { folders: 1, messages: synced2, hasMore: Boolean(nextPageToken), accountId: account.id };
+  }
+  const mailUserId = resolveMailUserId(account, connection);
   let folders = [];
   try {
     const folderJson = await zohoFetchJson(`${apiBase()}/api/accounts/${encodeURIComponent(mailUserId)}/folders`, token);
-    folders = Array.isArray(folderJson?.data) ? folderJson.data.slice(0, 10) : [];
+    folders = rowsFrom(folderJson, "folders");
   } catch (err) {
     const message2 = err instanceof Error ? err.message : "folder fetch failed";
     await prisma.orm.public.CommunicationAccount.where({ id: account.id }).update({ lastError: message2, updatedAt: ts() }).then(() => void 0, () => void 0);
@@ -74679,23 +74940,36 @@ async function syncMailbox(prisma, connectionId, input = {}) {
         }).then(() => void 0, () => void 0);
       }
     });
-    const resourceType = `zoho-mail:${folderId}`;
+    const resourceType = `zoho-mail:${account.externalId}:${folderId}`;
     const cursorRow = await prisma.orm.public.ExternalSyncCursor.where({ connectionId, resourceType }).first().catch(() => null);
     try {
-      const url2 = `${apiBase()}/api/accounts/${encodeURIComponent(mailUserId)}/messages/folders/${encodeURIComponent(folderId)}/view?limit=${limit}`;
+      const backfillStart = Number(cursorRow?.metadata?.backfillStart ?? 0);
+      const url2 = `${apiBase()}/api/accounts/${encodeURIComponent(mailUserId)}/messages/folders/${encodeURIComponent(folderId)}/view?start=${backfillStart}&limit=${limit}`;
       const json5 = await zohoFetchJson(url2, token);
-      const messages = Array.isArray(json5?.data) ? json5.data : [];
+      const messages = rowsFrom(json5, "messages");
       let newestCursor = cursorRow?.cursor ?? null;
       for (const raw2 of messages) {
         const message2 = normalizeZohoMessage(raw2);
         if (!message2.providerMessageId) continue;
+        let fullBody = message2.body;
+        try {
+          const contentPayload = await zohoFetchJson(
+            `${apiBase()}/api/accounts/${encodeURIComponent(mailUserId)}/folders/${encodeURIComponent(folderId)}/messages/${encodeURIComponent(message2.providerMessageId)}/content`,
+            token
+          );
+          const content = contentPayload?.data?.content ?? contentPayload?.content ?? contentPayload?.data;
+          if (typeof content === "string") fullBody = content;
+          else if (content && typeof content === "object") fullBody = String(content.textContent ?? content.summary ?? content.htmlContent ?? content.content ?? fullBody);
+        } catch {
+        }
+        fullBody = readableEmailBody(fullBody);
         const conversation = await upsertConversation(prisma, {
           accountId: account.id,
           channel: "EMAIL",
           externalThreadId: `email:${message2.threadId}`,
           subject: message2.subject,
           sentAt: message2.timestamp,
-          preview: message2.body.slice(0, 200)
+          preview: fullBody.replace(/<[^>]*>/g, " ").slice(0, 200)
         });
         const emailThread = await prisma.orm.public.EmailThread.where({ accountId: account.id, externalThreadId: message2.threadId }).first().catch(() => null);
         if (!emailThread) {
@@ -74718,8 +74992,8 @@ async function syncMailbox(prisma, connectionId, input = {}) {
           direction: "INBOUND",
           senderType: "CONTACT",
           senderAddress: message2.from,
-          bodyText: message2.body,
-          bodyRich: { type: "email", raw: raw2 },
+          bodyText: fullBody,
+          bodyRich: { type: "email", raw: raw2, content: fullBody, attachments: message2.attachments },
           deliveryStatus: "RECEIVED",
           sentAt: message2.timestamp,
           receivedAt: message2.timestamp,
@@ -74744,9 +75018,13 @@ async function syncMailbox(prisma, connectionId, input = {}) {
         }
       }
       const now = ts();
+      const hasMore2 = messages.length >= limit;
+      const nextBackfillStart = hasMore2 ? backfillStart + messages.length : 0;
+      const metadata = { ...cursorRow?.metadata ?? {}, accountId: account.id, backfillStart: nextBackfillStart, backfillComplete: !hasMore2 };
       if (cursorRow) {
         await prisma.orm.public.ExternalSyncCursor.where({ id: cursorRow.id }).update({
           cursor: newestCursor,
+          metadata,
           lastSuccessAt: now,
           lastError: null,
           updatedAt: now
@@ -74759,7 +75037,7 @@ async function syncMailbox(prisma, connectionId, input = {}) {
           cursor: newestCursor,
           lastSuccessAt: now,
           lastError: null,
-          metadata: { accountId: account.id },
+          metadata,
           createdAt: now,
           updatedAt: now
         }).then(() => void 0, () => void 0);
@@ -74782,7 +75060,114 @@ async function syncMailbox(prisma, connectionId, input = {}) {
     lastError: null,
     updatedAt: ts()
   }).then(() => void 0, () => void 0);
-  return { folders: folders.length, messages: synced };
+  const cursors = await prisma.orm.public.ExternalSyncCursor.where({ connectionId }).all().then((rows2) => rows2, () => []);
+  const hasMore = cursors.some((cursor) => String(cursor.resourceType).startsWith(`zoho-mail:${account.externalId}:`) && Number(cursor.metadata?.backfillStart ?? 0) > 0);
+  return { folders: folders.length, messages: synced, hasMore, accountId: account.id };
+}
+
+// src/modules/communications/services/zohoProtocols.ts
+init_db();
+import tls from "node:tls";
+import { createInterface } from "node:readline";
+var protocolScopes = {
+  IMAP: "ZOHOMAIL.PROTOCOL.IMAP",
+  POP3: "ZOHOMAIL.PROTOCOL.POP"
+};
+function endpoint(protocol) {
+  const host = String(getConfig(protocol === "IMAP" ? "ZOHO_IMAP_HOST" : "ZOHO_POP3_HOST")).trim();
+  const port = Number(getConfig(protocol === "IMAP" ? "ZOHO_IMAP_PORT" : "ZOHO_POP3_PORT"));
+  if (!/^[a-z0-9.-]+$/i.test(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new ProviderConfigurationError(`Zoho ${protocol} TLS endpoint is invalid`);
+  }
+  return { host, port };
+}
+async function authenticate(protocol, host, port, mailbox, token) {
+  if (!/^[^\r\n\s<>]+@[^\r\n\s<>]+$/.test(mailbox)) throw new ProviderConfigurationError("Zoho mailbox address is invalid");
+  const socket = tls.connect({ host, port, servername: host, rejectUnauthorized: true });
+  socket.setTimeout(12e3, () => socket.destroy(new Error("Provider connection timed out")));
+  const lines = createInterface({ input: socket, crlfDelay: Infinity });
+  const iterator = lines[Symbol.asyncIterator]();
+  const nextLine = async () => {
+    const next = await iterator.next();
+    if (next.done) throw new Error("Provider closed the connection");
+    return next.value;
+  };
+  try {
+    await new Promise((resolve, reject) => {
+      socket.once("secureConnect", resolve);
+      socket.once("error", reject);
+    });
+    const greeting = await nextLine();
+    const auth = Buffer.from(`user=${mailbox}auth=Bearer ${token}`).toString("base64");
+    if (protocol === "IMAP") {
+      if (!/^\* OK\b/i.test(greeting)) throw new Error("Provider did not return a valid IMAP greeting");
+      socket.write("A001 AUTHENTICATE XOAUTH2\r\n");
+      let challengeReceived = false;
+      for (let count = 0; count < 100; count += 1) {
+        const line = await nextLine();
+        if (line.startsWith("+")) {
+          if (challengeReceived) {
+            socket.write("\r\n");
+            continue;
+          }
+          challengeReceived = true;
+          socket.write(`${auth}\r
+`);
+          continue;
+        }
+        if (/^A001 OK\b/i.test(line)) return true;
+        if (/^A001 (NO|BAD)\b/i.test(line)) throw new Error("Zoho rejected IMAP OAuth authentication");
+      }
+      throw new Error("Zoho IMAP authentication response was incomplete");
+    }
+    if (!/^\+OK\b/i.test(greeting)) throw new Error("Provider did not return a valid POP3 greeting");
+    socket.write("AUTH XOAUTH2\r\n");
+    const challenge = await nextLine();
+    if (!/^\+\s*(?:Ready for additional text)?$/i.test(challenge.trim())) throw new Error("Zoho did not accept the POP3 OAuth mechanism");
+    socket.write(`${auth}\r
+`);
+    const response = await nextLine();
+    if (!/^\+OK\b/i.test(response)) throw new Error("Zoho rejected POP3 OAuth authentication");
+    return true;
+  } finally {
+    lines.close();
+    socket.end();
+    socket.destroy();
+  }
+}
+async function probeZohoProtocols(prisma, input) {
+  const account = await prisma.orm.public.CommunicationAccount.where({ id: input.accountId }).first().catch(() => null);
+  if (!account || String(account.provider).toUpperCase() !== "ZOHO_MAIL") throw new ProviderConfigurationError("Zoho mail account not found");
+  const connection = await prisma.orm.public.ProviderConnection.where({ id: account.connectionId }).first().catch(() => null);
+  if (!connection) throw new ProviderConfigurationError("Zoho provider connection not found");
+  const scope = String(connection.config?.zohoScope ?? "");
+  const result = {
+    IMAP: { configured: false, reachable: false, detail: "Protocol check not run" },
+    POP3: { configured: false, reachable: false, detail: "Protocol check not run" }
+  };
+  for (const protocol of ["IMAP", "POP3"]) {
+    if (!scope.split(/[ ,]+/).includes(protocolScopes[protocol])) {
+      result[protocol] = { configured: false, reachable: false, detail: `Reconnect Zoho and grant ${protocol} access` };
+      continue;
+    }
+    try {
+      const { host, port } = endpoint(protocol);
+      const token = await refreshZohoAccessToken(prisma, String(connection.id), input.actorId);
+      await authenticate(protocol, host, port, String(account.address ?? ""), token);
+      result[protocol] = { configured: true, reachable: true, detail: "TLS and OAuth authentication succeeded" };
+    } catch (error) {
+      result[protocol] = {
+        configured: true,
+        reachable: false,
+        detail: error instanceof Error ? error.message.slice(0, 180) : "Protocol authentication failed"
+      };
+    }
+  }
+  await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
+    config: { ...connection.config ?? {}, protocolStatus: { checkedAt: (/* @__PURE__ */ new Date()).toISOString(), ...result } },
+    updatedAt: ts()
+  });
+  return { accountId: account.id, address: account.address, protocols: result };
 }
 
 // src/modules/communications/routes/email.ts
@@ -74814,10 +75199,61 @@ function tokenHash(token) {
 }
 function communicationsEmailRouter(prisma) {
   const router5 = Router81();
+  router5.get("/oauth/callback", async (req, res) => {
+    const state = String(req.query.state ?? "");
+    const code = String(req.query.code ?? "");
+    const adminUrl = String(getConfig("ADMIN_URL") || "").trim();
+    const returnToEmail = (status2, connectionId) => {
+      if (!adminUrl) return res.status(500).send("Admin return URL is not configured.");
+      const target = new URL("/communications/email", adminUrl);
+      target.searchParams.set("oauth", status2);
+      if (connectionId) target.searchParams.set("connectionId", connectionId);
+      return res.redirect(303, target.toString());
+    };
+    if (req.query.error || !state || !code) return returnToEmail("error");
+    const connections = await prisma.orm.public.ProviderConnection.where({ domain: "COMMUNICATIONS", provider: "ZOHO_MAIL" }).all().then((rows2) => rows2, () => []);
+    const now = Date.now();
+    const connection = connections.find((candidate) => {
+      const expected = String(candidate.config?.oauthState ?? "");
+      const startedAt = Date.parse(String(candidate.config?.oauthStartedAt ?? ""));
+      if (!expected || !Number.isFinite(startedAt) || now - startedAt > 15 * 6e4) return false;
+      const expectedBytes = Buffer.from(expected);
+      const suppliedBytes = Buffer.from(state);
+      return expectedBytes.length === suppliedBytes.length && crypto22.timingSafeEqual(expectedBytes, suppliedBytes);
+    });
+    if (!connection) return returnToEmail("invalid_state");
+    await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
+      config: { ...connection.config ?? {}, oauthState: null, oauthStartedAt: null },
+      updatedAt: ts()
+    });
+    try {
+      const actorId = connection.createdById ?? null;
+      const result = await exchangeZohoCode(prisma, { connectionId: connection.id, code, actorId });
+      const discovered = await discoverZohoMailboxes(prisma, connection.id, actorId);
+      await logAudit({
+        actorId: actorId ?? void 0,
+        action: "communications.email.oauth.connected",
+        entity: "ProviderConnection",
+        entityId: connection.id,
+        meta: { scope: result.scope, hasRefreshToken: result.hasRefreshToken, mailboxCount: discovered.accounts.length, groupCount: discovered.groups }
+      });
+      return returnToEmail("success", connection.id);
+    } catch (err) {
+      const message2 = err instanceof Error ? err.message : "OAuth exchange failed";
+      await logAudit({
+        actorId: connection.createdById ?? void 0,
+        action: "communications.email.oauth.callback_failed",
+        entity: "ProviderConnection",
+        entityId: connection.id,
+        meta: { reason: message2 }
+      });
+      return returnToEmail("error", connection.id);
+    }
+  });
   router5.use(requireAuth);
   async function startOAuth(req, res, body = {}) {
     const connectionId = body.connectionId || (req.query.connectionId ? String(req.query.connectionId) : void 0);
-    let connection = connectionId ? await prisma.orm.public.ProviderConnection.where({ id: connectionId }).first().catch(() => null) : null;
+    let connection = connectionId ? await prisma.orm.public.ProviderConnection.where({ id: connectionId, domain: "COMMUNICATIONS", provider: "ZOHO_MAIL" }).first().catch(() => null) : null;
     if (!connection) {
       connection = await prisma.orm.public.ProviderConnection.create({
         id: newId(),
@@ -74834,7 +75270,7 @@ function communicationsEmailRouter(prisma) {
     }
     const state = crypto22.randomBytes(24).toString("hex");
     await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
-      config: { ...connection.config ?? {}, oauthState: state },
+      config: { ...connection.config ?? {}, oauthState: state, oauthStartedAt: (/* @__PURE__ */ new Date()).toISOString() },
       updatedAt: ts()
     });
     const authorizationUrl = buildZohoAuthorizeUrl({ state });
@@ -74850,43 +75286,43 @@ function communicationsEmailRouter(prisma) {
   }
   router5.get("/oauth/start", requireAccess("communications.accounts.connect", ["ADMIN", "SUPER_ADMIN"]), (req, res) => startOAuth(req, res));
   router5.post("/oauth/start", requireAccess("communications.accounts.connect", ["ADMIN", "SUPER_ADMIN"]), (req, res) => startOAuth(req, res, req.body ?? {}));
-  router5.get("/oauth/callback", requireAccess("communications.accounts.connect", ["ADMIN", "SUPER_ADMIN"]), async (req, res) => {
-    const state = String(req.query.state ?? "");
-    const code = String(req.query.code ?? "");
-    if (req.query.error || !state || !code) {
-      await logAudit({
-        actorId: req.user?.sub,
-        action: "communications.email.oauth.callback_failed",
-        entity: "ProviderConnection",
-        meta: { reason: req.query.error ? "provider_error" : "missing_state_or_code" }
-      });
-      return res.status(400).json({ error: "OAuth callback was rejected" });
-    }
-    const connections = await prisma.orm.public.ProviderConnection.where({ domain: "COMMUNICATIONS", provider: "ZOHO_MAIL" }).all().then((rows2) => rows2, () => []);
-    const connection = connections.find((candidate) => candidate.config?.oauthState === state);
-    if (!connection) {
-      await logAudit({ actorId: req.user?.sub, action: "communications.email.oauth.callback_failed", entity: "ProviderConnection", meta: { reason: "invalid_state" } });
-      return res.status(400).json({ error: "Invalid OAuth state" });
-    }
+  router5.post("/discover", requireAccess("communications.email.manage", ["ADMIN", "SUPER_ADMIN"]), async (req, res) => {
+    const connectionId = String(req.body?.connectionId ?? req.query.connectionId ?? "");
+    if (!connectionId) return res.status(400).json({ error: "connectionId is required" });
     try {
-      const result = await exchangeZohoCode(prisma, { connectionId: connection.id, code, actorId: req.user?.sub });
-      await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
-        config: { ...connection.config ?? {}, oauthState: null },
-        updatedAt: ts()
-      });
+      const result = await discoverZohoMailboxes(prisma, connectionId, req.user?.sub);
       await logAudit({
         actorId: req.user?.sub,
         actorRole: req.user?.role,
-        action: "communications.email.oauth.connected",
+        action: "communications.email.mailboxes.discover",
         entity: "ProviderConnection",
-        entityId: connection.id,
-        meta: { scope: result.scope, hasRefreshToken: result.hasRefreshToken }
+        entityId: connectionId,
+        meta: { mailboxCount: result.accounts.length, groupCount: result.groups }
       });
-      return res.json({ ok: true, connectionId: connection.id, scope: result.scope });
+      return res.json(result);
     } catch (err) {
-      const message2 = err instanceof Error ? err.message : "OAuth exchange failed";
-      await logAudit({ actorId: req.user?.sub, action: "communications.email.oauth.callback_failed", entity: "ProviderConnection", entityId: connection.id, meta: { reason: message2 } });
-      return res.status(400).json({ error: message2 });
+      if (err instanceof ProviderConfigurationError) return res.status(400).json({ error: err.message, code: "NOT_CONFIGURED" });
+      throw err;
+    }
+  });
+  router5.post("/protocols/check", requireAccess("communications.email.manage", ["ADMIN", "SUPER_ADMIN"]), async (req, res) => {
+    const input = z66.object({ accountId: z66.string().min(1) }).parse(req.body);
+    try {
+      await assertAccountAccess(prisma, req.user, input.accountId, "read");
+      const result = await probeZohoProtocols(prisma, { accountId: input.accountId, actorId: req.user?.sub });
+      await logAudit({
+        actorId: req.user?.sub,
+        actorRole: req.user?.role,
+        action: "communications.email.protocols.check",
+        entity: "CommunicationAccount",
+        entityId: input.accountId,
+        meta: { imap: result.protocols.IMAP.reachable, pop3: result.protocols.POP3.reachable }
+      });
+      return res.json(result);
+    } catch (err) {
+      if (err instanceof AccountAccessError) return res.status(403).json({ error: "Not authorized" });
+      if (err instanceof ProviderConfigurationError) return res.status(400).json({ error: err.message, code: "NOT_CONFIGURED" });
+      throw err;
     }
   });
   router5.post("/send", requireAccess("communications.email.compose", ["ADMIN", "MANAGER", "SUPER_ADMIN"]), async (req, res) => {
@@ -74976,14 +75412,17 @@ function communicationsEmailRouter(prisma) {
   });
   router5.post("/sync/:connectionId", requireAccess("communications.email.manage", ["ADMIN", "SUPER_ADMIN"]), async (req, res) => {
     try {
-      const result = await syncMailbox(prisma, req.params.connectionId, { actorId: req.user?.sub });
+      const result = await syncMailbox(prisma, req.params.connectionId, {
+        accountId: req.body?.accountId ? String(req.body.accountId) : void 0,
+        actorId: req.user?.sub
+      });
       await logAudit({
         actorId: req.user?.sub,
         actorRole: req.user?.role,
         action: "communications.email.sync",
         entity: "ProviderConnection",
         entityId: req.params.connectionId,
-        meta: { folders: result.folders, messages: result.messages }
+        meta: { folders: result.folders, messages: result.messages, accountId: req.body?.accountId ?? null }
       });
       return res.json(result);
     } catch (err) {
@@ -75599,6 +76038,7 @@ function communicationsInboxRouter(prisma) {
   router5.use(requireAuth);
   router5.get("/conversations", requireAccess("communications.inbox.view", ["ADMIN", "MANAGER", "SUPER_ADMIN"]), async (req, res) => {
     const limit = Math.min(Number(req.query.limit) || 50, 200);
+    const offset = Math.min(Math.max(Number(req.query.offset) || 0, 0), 1e5);
     const channel = req.query.channel ? String(req.query.channel) : void 0;
     const status2 = req.query.status ? String(req.query.status) : void 0;
     const accountId = req.query.accountId ? String(req.query.accountId) : void 0;
@@ -75606,14 +76046,14 @@ function communicationsInboxRouter(prisma) {
     if (channel) query = query.where((c) => c.channel.eq(channel));
     if (status2) query = query.where((c) => c.status.eq(status2));
     if (accountId) query = query.where((c) => c.accountId.eq(accountId));
-    const all = await query.limit(limit * 4).include("contact").include("account", (a) => a.select("id", "name", "channel", "provider", "address")).include("assignee", (a) => a.select("id", "firstName", "lastName", "email")).all().then((rows2) => rows2, () => []);
+    const all = await query.offset(offset).limit(limit).include("contact").include("account", (a) => a.select("id", "name", "channel", "provider", "address")).include("assignee", (a) => a.select("id", "firstName", "lastName", "email")).all().then((rows2) => rows2, () => []);
     const filtered = [];
     for (const conversation of all) {
       if (!await canAccessAccount(prisma, req.user, String(conversation.accountId), "read")) continue;
       filtered.push(conversation);
       if (filtered.length >= limit) break;
     }
-    res.json({ conversations: filtered });
+    res.json({ conversations: filtered, nextOffset: offset + all.length, hasMore: all.length === limit });
   });
   router5.get("/conversations/:id", requireAccess("communications.inbox.view", ["ADMIN", "MANAGER", "SUPER_ADMIN"]), async (req, res) => {
     const conversation = await prisma.orm.public.Conversation.where({ id: req.params.id }).include("account", (a) => a.select("id", "name", "channel", "provider", "address")).include("contact", (c) => c.include("identities")).first().catch(() => null);
@@ -76769,6 +77209,38 @@ function financeCapabilitiesRouter(_prisma) {
         legacy: "Stripe and Paystack are legacy-only and never routed by the Finance Hub"
       }
     });
+  }));
+  router5.post("/probe", requireAccess("finance.connections.view", VIEW_ROLES4), route(async (req, res) => {
+    const provider = String(req.body?.provider ?? "").trim().toUpperCase();
+    const startedAt = Date.now();
+    let environment2 = "unknown";
+    try {
+      if (provider === "PAYPAL") {
+        environment2 = paypalEnvironment();
+        await getAccessToken3();
+      } else if (provider === "PAYHERO") {
+        environment2 = "live";
+        await listChannels(true);
+      } else if (provider === "MPESA") {
+        environment2 = String(getConfig("MPESA_ENV") || "sandbox").toLowerCase();
+        await getAccessToken2();
+      } else if (provider === "DARAJA") {
+        environment2 = environment();
+        await getAccessToken();
+      } else {
+        return res.status(400).json({ error: "provider must be PAYPAL, PAYHERO, MPESA, or DARAJA" });
+      }
+      const result = { provider, environment: environment2, configured: true, reachable: true, latencyMs: Date.now() - startedAt, detail: "Provider authentication succeeded" };
+      await logAudit({ actorId: req.user?.sub, actorRole: req.user?.role, action: "finance.provider.probe", entity: "ProviderConnection", meta: { provider, environment: environment2, reachable: true, latencyMs: result.latencyMs } });
+      return res.json(result);
+    } catch (err) {
+      const status2 = Number(err?.status);
+      const detail = err instanceof Error ? err.message.slice(0, 180) : "Provider authentication failed";
+      const configured = !/not configured|missing .*credential|credentials? .*required/i.test(detail);
+      const result = { provider, environment: environment2, configured, reachable: false, latencyMs: Date.now() - startedAt, detail, providerStatus: Number.isInteger(status2) ? status2 : null };
+      await logAudit({ actorId: req.user?.sub, actorRole: req.user?.role, action: "finance.provider.probe_failed", entity: "ProviderConnection", meta: { provider, environment: environment2, providerStatus: result.providerStatus } });
+      return res.status(200).json(result);
+    }
   }));
   return router5;
 }
@@ -78893,8 +79365,11 @@ function employeeEmailsRouter(prisma) {
 dotenv3.config();
 initSentry();
 var app = express3();
-app.use((_req, _res, next) => {
-  void loadRuntimeConfig().catch(() => void 0);
+app.use(async (_req, _res, next) => {
+  try {
+    await loadRuntimeConfig();
+  } catch {
+  }
   next();
 });
 app.use(compression());

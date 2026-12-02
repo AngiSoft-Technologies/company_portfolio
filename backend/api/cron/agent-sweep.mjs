@@ -44721,6 +44721,7 @@ var CONFIG_REGISTRY = [
   SECRET("Email / SMS / Zoho", "ZOHO_CLIENT_ID", "Zoho OAuth client id"),
   SECRET("Email / SMS / Zoho", "ZOHO_CLIENT_SECRET", "Zoho OAuth client secret"),
   SECRET("Email / SMS / Zoho", "ZOHO_REFRESH_TOKEN", "Zoho OAuth refresh token"),
+  SETTING("Email / SMS / Zoho", "ZOHO_ORGANIZATION_ID", "Zoho organization id used to discover organization mail groups"),
   SECRET("AI", "OPENAI_API_KEY", "OpenAI API key"),
   SECRET("AI", "OPENAI_ADMIN_API_KEY", "OpenAI admin API key"),
   SECRET("AI", "AI_API_KEY", "AI provider key (legacy env fallback)"),
@@ -44736,6 +44737,10 @@ var CONFIG_REGISTRY = [
   SETTING("Email / SMS / Zoho", "ZOHO_REDIRECT_URI", "Zoho OAuth redirect URI"),
   SETTING("Email / SMS / Zoho", "ZOHO_ACCOUNTS_BASE", "Zoho accounts OAuth base URL", "https://accounts.zoho.com"),
   SETTING("Email / SMS / Zoho", "ZOHO_MAIL_API_BASE", "Zoho Mail API base URL", "https://mail.zoho.com/api"),
+  SETTING("Email / SMS / Zoho", "ZOHO_IMAP_HOST", "Zoho IMAP TLS host (use the account data center host)", "imappro.zoho.com"),
+  SETTING("Email / SMS / Zoho", "ZOHO_IMAP_PORT", "Zoho IMAP TLS port", "993"),
+  SETTING("Email / SMS / Zoho", "ZOHO_POP3_HOST", "Zoho POP3 TLS host (use the account data center host)", "pop.zoho.com"),
+  SETTING("Email / SMS / Zoho", "ZOHO_POP3_PORT", "Zoho POP3 TLS port", "995"),
   SETTING("Email / SMS / Zoho", "ZOHO_MAIL_USER_ID", "Zoho Mail user id"),
   SETTING("Email / SMS / Zoho", "ZOHO_MAIL_DOMAIN", "Zoho Mail domain", "angisoft.co.ke"),
   SETTING("Operations", "OWNER_EMAIL", "Owner notification address"),
@@ -44766,8 +44771,9 @@ function getConfig(key, fallback = "") {
     return "false";
   }
   const stored = store.get(key);
-  if (stored === void 0) return envFallback(key, effectiveFallback);
-  if (stored === PLACEHOLDER_SECRET) return "";
+  if (stored === void 0 || stored === "" || stored === PLACEHOLDER_SECRET) {
+    return envFallback(key, effectiveFallback);
+  }
   return stored;
 }
 

@@ -96,7 +96,7 @@ export default function RuntimeConfigAdmin() {
     <div>
       <PageHeader
         title="Configuration Vault"
-        subtitle="Secrets are encrypted at rest and write-only. Root credentials (DB, JWT, encryption key, S3, Redis) remain in Fly secrets."
+        subtitle="Secrets are encrypted at rest and write-only. Root credentials (DB, JWT, encryption key, S3, Redis) remain in the angisoft-api Vercel project environment."
         actions={
           <Button variant="outline" onClick={() => void load()} disabled={loading}>
             Refresh

@@ -129,8 +129,16 @@ initSentry();
 const app = express();
 // Refresh DB-backed runtime config at most every 30s so SUPER_ADMIN UI edits
 // propagate to every instance without blocking the request path.
-app.use((_req, _res, next) => {
-    void loadRuntimeConfig().catch(() => undefined);
+app.use(async (_req, _res, next) => {
+    // Provider routes read config synchronously. Await the cold-start/TTL
+    // refresh so the first request on a Vercel instance cannot report stale
+    // capability state or attempt an integration before vault values load.
+    try {
+        await loadRuntimeConfig();
+    } catch {
+        // loadRuntimeConfig preserves environment fallbacks when the vault is
+        // unavailable; a config refresh must not take down unrelated routes.
+    }
     next();
 });
 // gzip/deflate compression for all responses

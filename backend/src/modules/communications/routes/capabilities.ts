@@ -33,6 +33,8 @@ import {
 import { ProviderConfigurationError } from '../services/providerSecrets';
 import { callMetaMcpTool, listMetaMcpTools } from '../services/metaMcp';
 import { getMetaCatalogReadiness } from '../services/metaCatalogReadiness';
+import { getConfig, getMetaGraphVersion } from '../../../shared/services/runtimeConfig';
+import { logAudit } from '../../../shared/services/audit';
 
 const VIEW_ACCESS = ['ADMIN', 'MANAGER', 'SUPER_ADMIN'] as const;
 const MANAGE_ACCESS = ['ADMIN', 'SUPER_ADMIN'] as const;
@@ -70,6 +72,55 @@ export default function communicationsCapabilitiesRouter(prisma: Db) {
 
   router.get('/meta', requireAccess('communications.overview.view', [...VIEW_ACCESS]), (_req, res) => {
     res.json(listMetaCapabilities());
+  });
+
+  /** Safe, read-only provider checks; never sends messages or publishes content. */
+  router.post('/meta/probe', requireAccess('communications.overview.view', [...VIEW_ACCESS]), async (_req, res) => {
+    const checks: Array<Record<string, unknown>> = [];
+    const startedAt = Date.now();
+    try {
+      const pages = await listMetaPages();
+      const pageRows = Array.isArray((pages as any)?.data) ? (pages as any).data : Array.isArray(pages) ? pages : [];
+      checks.push({ provider: 'META_GRAPH', configured: true, reachable: true, accounts: pageRows.length });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message.slice(0, 160) : 'Meta Graph read failed';
+      checks.push({ provider: 'META_GRAPH', configured: !/not configured|missing .*token/i.test(detail), reachable: false, detail });
+    }
+
+    const configuredPhoneId = String(getConfig('WHATSAPP_PHONE_NUMBER_ID') || '').trim();
+    const rawTokens = getConfig('WHATSAPP_ACCESS_TOKENS');
+    let tokenMap: Record<string, string> = {};
+    if (rawTokens) {
+      try {
+        const parsed = typeof rawTokens === 'string' ? JSON.parse(rawTokens) : rawTokens;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) tokenMap = parsed as Record<string, string>;
+      } catch { /* Treat malformed secret as unconfigured; never echo it. */ }
+    }
+    const waToken = configuredPhoneId
+      ? tokenMap[configuredPhoneId] || String(getConfig('WHATSAPP_ACCESS_TOKEN') || '')
+      : String(getConfig('WHATSAPP_ACCESS_TOKEN') || Object.values(tokenMap)[0] || '');
+    const phoneId = configuredPhoneId || Object.keys(tokenMap)[0] || '';
+    if (!phoneId || !waToken) {
+      checks.push({ provider: 'WHATSAPP_CLOUD', configured: false, reachable: false, detail: 'Configure a phone number ID and matching WhatsApp access token.' });
+    } else {
+      try {
+        const response = await fetch(`https://graph.facebook.com/${getMetaGraphVersion()}/${encodeURIComponent(phoneId)}?fields=id,display_phone_number,verified_name`, {
+          headers: { Authorization: `Bearer ${waToken}` }, signal: AbortSignal.timeout(12_000),
+        });
+        const payload = await response.json().catch(() => ({})) as any;
+        if (!response.ok) {
+          const detail = String(payload?.error?.message || `WhatsApp Graph returned ${response.status}`).slice(0, 160);
+          checks.push({ provider: 'WHATSAPP_CLOUD', configured: true, reachable: false, detail, providerStatus: response.status });
+        } else {
+          checks.push({ provider: 'WHATSAPP_CLOUD', configured: true, reachable: true, phoneNumberId: payload?.id, displayPhoneNumber: payload?.display_phone_number, verifiedName: payload?.verified_name });
+        }
+      } catch (error) {
+        checks.push({ provider: 'WHATSAPP_CLOUD', configured: true, reachable: false, detail: error instanceof Error ? error.message.slice(0, 160) : 'WhatsApp Graph request failed' });
+      }
+    }
+    const result = { checks, latencyMs: Date.now() - startedAt };
+    await logAudit({ actorId: _req.user?.sub, actorRole: _req.user?.role as any, action: 'communications.meta.probe', entity: 'ProviderConnection', meta: { checks: checks.map(({ provider, configured, reachable }) => ({ provider, configured, reachable })) } });
+    return res.json(result);
   });
 
   router.get('/meta/operations', requireAccess('communications.overview.view', [...VIEW_ACCESS]), (_req, res) => {

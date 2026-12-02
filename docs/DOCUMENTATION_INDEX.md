@@ -32,7 +32,7 @@ plan, the plan wins.
 | 📜 **HISTORICAL** | Read-only baseline; do not cite for current status | 6 | `ADMIN_AND_STAFF_CODEBASE_AUDIT.md`, `SYSTEM_REVIEW_AND_ROADMAP.md`, `SYSTEM_ARCHITECTURE.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `IMPLEMENTATION_ROADMAP.md` |
 | 💡 **HYPOTHESIS** | Ideation / content backlog only | 3 | `BRAND_EXPANSION_STRATEGY.md`, `CHATBOT_GUIDE.md`, `SERVICES_DATABASE.md` |
 | ✅ **COMPLETE** | Frozen milestone summary | 8 | `MILESTONE_PHASE_2.md`, `PHASE_2_COMPLETION.md`, `SESSION_SUMMARY.md`, `VERIFICATION_CHECKLIST.md`, `PROJECT_STATUS.md`, `CHANGELOG.md`, `DOCUMENTATION_GUIDE.md`, `REDIS_REMOVAL.md` |
-| 🛠 **OPERATIONAL** | Current reference / runbook | 26 | `VERCEL.md`, `BACKUP_RESTORE.md`, `TESTING_GUIDE.md`, `QUICK_REFERENCE.md`, `QUICK_START_PHASE_3.md`, `DESIGN_PROVENANCE.md`, `ANGISOFT_PERMISSION_CATALOGUE.md`, `PAYMENTS.md`, `PAYPAL_DOCS_SUMMARY.md`, `PAYPAL_RESOURCE_UTILIZATION_PLAN.md`, `META_DOCS_SUMMARY.md`, `META_RESOURCE_UTILIZATION_PLAN.md`, `DARAJA_RESOURCE_UTILIZATION_PLAN.md`, `SECRETS_ARCHITECTURE.md`, `I18N.md`, `PRODUCTION_READINESS.md`, `SECURITY_AUDIT.md`, `security/OWASP_AUDIT.md`, `about-page-backend.md`, `about-page-data-matrix.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md`, `CODE_OF_CONDUCT.md`, plus this index |
+| 🛠 **OPERATIONAL** | Current reference / runbook | 27 | `VERCEL.md`, `BACKUP_RESTORE.md`, `TESTING_GUIDE.md`, `QUICK_REFERENCE.md`, `QUICK_START_PHASE_3.md`, `DESIGN_PROVENANCE.md`, `ANGISOFT_PERMISSION_CATALOGUE.md`, `PAYMENTS.md`, `PAYPAL_DOCS_SUMMARY.md`, `PAYPAL_RESOURCE_UTILIZATION_PLAN.md`, `META_DOCS_SUMMARY.md`, `META_RESOURCE_UTILIZATION_PLAN.md`, `DARAJA_RESOURCE_UTILIZATION_PLAN.md`, `ZOHO_MAIL_INTEGRATION.md`, `SECRETS_ARCHITECTURE.md`, `I18N.md`, `PRODUCTION_READINESS.md`, `SECURITY_AUDIT.md`, `security/OWASP_AUDIT.md`, `about-page-backend.md`, `about-page-data-matrix.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md`, `CODE_OF_CONDUCT.md`, plus this index |
 
 Full rules: `ANGISOFT_DIGITAL_HQ_PLAN.md` §11 (Reconciliation Rules) and §15 (Document Migration Checklist).
 
@@ -70,7 +70,12 @@ Full rules: `ANGISOFT_DIGITAL_HQ_PLAN.md` §11 (Reconciliation Rules) and §15 (
 - Authoritative split of all `backend/.env` keys, keyring rotation procedure, seed command
   (`npm run config:seed`), API routes and the `/settings/vault` SUPER_ADMIN screen.
 
-### 7. **`META_DOCS_SUMMARY.md`** — all Meta developer resources (not only WhatsApp)
+### 7. **`ZOHO_MAIL_INTEGRATION.md`** — Zoho Mail API, IMAP, POP3 and SMTP
+
+- OAuth scope requirements, documented TLS protocol access, mailbox prerequisites,
+  and the current implementation/verification status for each Zoho path.
+
+### 8. **`META_DOCS_SUMMARY.md`** — all Meta developer resources (not only WhatsApp)
 
 - [`META_DOCS_SUMMARY.md`](META_DOCS_SUMMARY.md) — consolidated understanding of every
   Meta doc family: core APIs, auth, webhooks, AI/MCP, social, messaging, marketing,
@@ -79,7 +84,7 @@ Full rules: `ANGISOFT_DIGITAL_HQ_PLAN.md` §11 (Reconciliation Rules) and §15 (
   resources mapped to an AngiSoft use, status and owner; WhatsApp is one channel among
   many.
 
-### 8. **`SECURITY_AUDIT.md`** — security status and remediation tracker
+### 9. **`SECURITY_AUDIT.md`** — security status and remediation tracker
 
 - [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md) — status summary; currently **PARTIAL / not signed off**.
 - [`security/OWASP_AUDIT.md`](security/OWASP_AUDIT.md) — dated source/tool audit with exact Strix/SCA/Gitleaks evidence, 4 unvalidated observations and the live-audit plan. It explicitly reports **0 exploit-validated findings** and must not be cited as a passed audit.

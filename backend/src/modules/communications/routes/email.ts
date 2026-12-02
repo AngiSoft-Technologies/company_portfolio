@@ -9,7 +9,8 @@ import { logAudit } from '../../../shared/services/audit';
 import { sendMail as sendSystemMail } from '../../../shared/services/email';
 import { getConfig } from '../../../shared/services/runtimeConfig';
 import { assertAccountAccess, canAccessAccount } from '../services/access';
-import { buildZohoAuthorizeUrl, exchangeZohoCode, sendMail as sendZohoMail, syncMailbox } from '../services/zohoMail';
+import { buildZohoAuthorizeUrl, discoverZohoMailboxes, exchangeZohoCode, sendMail as sendZohoMail, syncMailbox } from '../services/zohoMail';
+import { probeZohoProtocols } from '../services/zohoProtocols';
 import { recordOutboundMessage, upsertConversation } from '../services/conversations';
 import { ProviderConfigurationError } from '../services/providerSecrets';
 import { AccountAccessError } from '../services/access';
@@ -46,13 +47,72 @@ function tokenHash(token: string): string {
 
 export default function communicationsEmailRouter(prisma: Db) {
   const router = Router();
+
+  // Zoho redirects the browser to this URL without the in-memory access token.
+  // The one-time random state is the callback's authorization; requiring the
+  // admin JWT here made the OAuth round-trip fail in a fresh tab/session.
+  router.get('/oauth/callback', async (req: AuthRequest, res) => {
+    const state = String(req.query.state ?? '');
+    const code = String(req.query.code ?? '');
+    const adminUrl = String(getConfig('ADMIN_URL') || '').trim();
+    const returnToEmail = (status: string, connectionId?: string) => {
+      if (!adminUrl) return res.status(500).send('Admin return URL is not configured.');
+      const target = new URL('/communications/email', adminUrl);
+      target.searchParams.set('oauth', status);
+      if (connectionId) target.searchParams.set('connectionId', connectionId);
+      return res.redirect(303, target.toString());
+    };
+    if (req.query.error || !state || !code) return returnToEmail('error');
+
+    const connections = await prisma.orm.public.ProviderConnection
+      .where({ domain: 'COMMUNICATIONS', provider: 'ZOHO_MAIL' } as any).all()
+      .then((rows: any[]) => rows, () => [] as any[]) as any[];
+    const now = Date.now();
+    const connection = connections.find((candidate) => {
+      const expected = String(candidate.config?.oauthState ?? '');
+      const startedAt = Date.parse(String(candidate.config?.oauthStartedAt ?? ''));
+      if (!expected || !Number.isFinite(startedAt) || now - startedAt > 15 * 60_000) return false;
+      const expectedBytes = Buffer.from(expected);
+      const suppliedBytes = Buffer.from(state);
+      return expectedBytes.length === suppliedBytes.length && crypto.timingSafeEqual(expectedBytes, suppliedBytes);
+    });
+    if (!connection) return returnToEmail('invalid_state');
+
+    // Consume state before the exchange so replayed callbacks cannot reuse it.
+    await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
+      config: { ...(connection.config ?? {}), oauthState: null, oauthStartedAt: null } as any,
+      updatedAt: ts(),
+    } as any);
+    try {
+      const actorId = connection.createdById ?? null;
+      const result = await exchangeZohoCode(prisma, { connectionId: connection.id, code, actorId });
+      const discovered = await discoverZohoMailboxes(prisma, connection.id, actorId);
+      await logAudit({
+        actorId: actorId ?? undefined,
+        action: 'communications.email.oauth.connected',
+        entity: 'ProviderConnection', entityId: connection.id,
+        meta: { scope: result.scope, hasRefreshToken: result.hasRefreshToken, mailboxCount: discovered.accounts.length, groupCount: discovered.groups },
+      });
+      return returnToEmail('success', connection.id);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'OAuth exchange failed';
+      await logAudit({
+        actorId: connection.createdById ?? undefined,
+        action: 'communications.email.oauth.callback_failed',
+        entity: 'ProviderConnection', entityId: connection.id,
+        meta: { reason: message },
+      });
+      return returnToEmail('error', connection.id);
+    }
+  });
+
   router.use(requireAuth);
 
   /** Start Zoho OAuth. Creates a DRAFT connection when none was supplied. */
   async function startOAuth(req: AuthRequest, res: any, body: { connectionId?: string } = {}) {
     const connectionId = body.connectionId || (req.query.connectionId ? String(req.query.connectionId) : undefined);
     let connection: any = connectionId
-      ? await prisma.orm.public.ProviderConnection.where({ id: connectionId } as any).first().catch(() => null) as any
+      ? await prisma.orm.public.ProviderConnection.where({ id: connectionId, domain: 'COMMUNICATIONS', provider: 'ZOHO_MAIL' } as any).first().catch(() => null) as any
       : null;
     if (!connection) {
       connection = await prisma.orm.public.ProviderConnection.create({
@@ -63,7 +123,7 @@ export default function communicationsEmailRouter(prisma: Db) {
     }
     const state = crypto.randomBytes(24).toString('hex');
     await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
-      config: { ...(connection.config ?? {}), oauthState: state } as any, updatedAt: ts(),
+      config: { ...(connection.config ?? {}), oauthState: state, oauthStartedAt: new Date().toISOString() } as any, updatedAt: ts(),
     } as any);
     const authorizationUrl = buildZohoAuthorizeUrl({ state });
     await logAudit({
@@ -77,38 +137,38 @@ export default function communicationsEmailRouter(prisma: Db) {
   router.get('/oauth/start', requireAccess('communications.accounts.connect', ['ADMIN', 'SUPER_ADMIN']), (req: AuthRequest, res) => startOAuth(req, res));
   router.post('/oauth/start', requireAccess('communications.accounts.connect', ['ADMIN', 'SUPER_ADMIN']), (req: AuthRequest, res) => startOAuth(req, res, req.body ?? {}));
 
-  router.get('/oauth/callback', requireAccess('communications.accounts.connect', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
-    const state = String(req.query.state ?? '');
-    const code = String(req.query.code ?? '');
-    if (req.query.error || !state || !code) {
-      await logAudit({
-        actorId: req.user?.sub, action: 'communications.email.oauth.callback_failed',
-        entity: 'ProviderConnection', meta: { reason: req.query.error ? 'provider_error' : 'missing_state_or_code' },
-      });
-      return res.status(400).json({ error: 'OAuth callback was rejected' });
-    }
-    const connections = await prisma.orm.public.ProviderConnection
-      .where({ domain: 'COMMUNICATIONS', provider: 'ZOHO_MAIL' } as any).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
-    const connection = connections.find((candidate) => candidate.config?.oauthState === state);
-    if (!connection) {
-      await logAudit({ actorId: req.user?.sub, action: 'communications.email.oauth.callback_failed', entity: 'ProviderConnection', meta: { reason: 'invalid_state' } });
-      return res.status(400).json({ error: 'Invalid OAuth state' });
-    }
+  router.post('/discover', requireAccess('communications.email.manage', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
+    const connectionId = String(req.body?.connectionId ?? req.query.connectionId ?? '');
+    if (!connectionId) return res.status(400).json({ error: 'connectionId is required' });
     try {
-      const result = await exchangeZohoCode(prisma, { connectionId: connection.id, code, actorId: req.user?.sub });
-      await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
-        config: { ...(connection.config ?? {}), oauthState: null } as any, updatedAt: ts(),
-      } as any);
+      const result = await discoverZohoMailboxes(prisma, connectionId, req.user?.sub);
       await logAudit({
         actorId: req.user?.sub, actorRole: req.user?.role as any,
-        action: 'communications.email.oauth.connected', entity: 'ProviderConnection', entityId: connection.id,
-        meta: { scope: result.scope, hasRefreshToken: result.hasRefreshToken },
+        action: 'communications.email.mailboxes.discover', entity: 'ProviderConnection', entityId: connectionId,
+        meta: { mailboxCount: result.accounts.length, groupCount: result.groups },
       });
-      return res.json({ ok: true, connectionId: connection.id, scope: result.scope });
+      return res.json(result);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'OAuth exchange failed';
-      await logAudit({ actorId: req.user?.sub, action: 'communications.email.oauth.callback_failed', entity: 'ProviderConnection', entityId: connection.id, meta: { reason: message } });
-      return res.status(400).json({ error: message });
+      if (err instanceof ProviderConfigurationError) return res.status(400).json({ error: err.message, code: 'NOT_CONFIGURED' });
+      throw err;
+    }
+  });
+
+  router.post('/protocols/check', requireAccess('communications.email.manage', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
+    const input = z.object({ accountId: z.string().min(1) }).parse(req.body);
+    try {
+      await assertAccountAccess(prisma, req.user, input.accountId, 'read');
+      const result = await probeZohoProtocols(prisma, { accountId: input.accountId, actorId: req.user?.sub });
+      await logAudit({
+        actorId: req.user?.sub, actorRole: req.user?.role as any,
+        action: 'communications.email.protocols.check', entity: 'CommunicationAccount', entityId: input.accountId,
+        meta: { imap: result.protocols.IMAP.reachable, pop3: result.protocols.POP3.reachable },
+      });
+      return res.json(result);
+    } catch (err) {
+      if (err instanceof AccountAccessError) return res.status(403).json({ error: 'Not authorized' });
+      if (err instanceof ProviderConfigurationError) return res.status(400).json({ error: err.message, code: 'NOT_CONFIGURED' });
+      throw err;
     }
   });
 
@@ -176,11 +236,14 @@ export default function communicationsEmailRouter(prisma: Db) {
 
   router.post('/sync/:connectionId', requireAccess('communications.email.manage', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
     try {
-      const result = await syncMailbox(prisma, req.params.connectionId, { actorId: req.user?.sub });
+      const result = await syncMailbox(prisma, req.params.connectionId, {
+        accountId: req.body?.accountId ? String(req.body.accountId) : undefined,
+        actorId: req.user?.sub,
+      });
       await logAudit({
         actorId: req.user?.sub, actorRole: req.user?.role as any,
         action: 'communications.email.sync', entity: 'ProviderConnection', entityId: req.params.connectionId,
-        meta: { folders: result.folders, messages: result.messages },
+        meta: { folders: result.folders, messages: result.messages, accountId: req.body?.accountId ?? null },
       });
       return res.json(result);
     } catch (err) {

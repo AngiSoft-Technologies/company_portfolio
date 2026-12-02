@@ -25,6 +25,7 @@ export default function communicationsInboxRouter(prisma: Db) {
 
   router.get('/conversations', requireAccess('communications.inbox.view', ['ADMIN', 'MANAGER', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
     const limit = Math.min(Number(req.query.limit) || 50, 200);
+    const offset = Math.min(Math.max(Number(req.query.offset) || 0, 0), 100_000);
     const channel = req.query.channel ? String(req.query.channel) : undefined;
     const status = req.query.status ? String(req.query.status) : undefined;
     const accountId = req.query.accountId ? String(req.query.accountId) : undefined;
@@ -32,7 +33,7 @@ export default function communicationsInboxRouter(prisma: Db) {
     if (channel) query = query.where((c: any) => c.channel.eq(channel));
     if (status) query = query.where((c: any) => c.status.eq(status));
     if (accountId) query = query.where((c: any) => c.accountId.eq(accountId));
-    const all = await query.limit(limit * 4)
+    const all = await query.offset(offset).limit(limit)
       .include('contact')
       .include('account', (a: any) => a.select('id', 'name', 'channel', 'provider', 'address'))
       .include('assignee', (a: any) => a.select('id', 'firstName', 'lastName', 'email'))
@@ -44,7 +45,7 @@ export default function communicationsInboxRouter(prisma: Db) {
       filtered.push(conversation);
       if (filtered.length >= limit) break;
     }
-    res.json({ conversations: filtered });
+    res.json({ conversations: filtered, nextOffset: offset + all.length, hasMore: all.length === limit });
   });
 
   router.get('/conversations/:id', requireAccess('communications.inbox.view', ['ADMIN', 'MANAGER', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
