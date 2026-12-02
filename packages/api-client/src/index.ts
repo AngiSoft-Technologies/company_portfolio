@@ -22,6 +22,8 @@ import type { ApiError, ApiResponse } from '@angisoft/types';
 let adminAccessToken: string | null = null;
 let clientAccessToken: string | null = null;
 let refreshPromise: Promise<string> | null = null;
+let mfaStatusCheckedToken: string | null = null;
+let mfaStatusCheck: { token: string; promise: Promise<void> } | null = null;
 
 export interface MfaSetupMethod {
   type: string;
@@ -56,7 +58,12 @@ export const consumePendingMfaSetup = (): MfaSetupPayload | null => {
 };
 
 export const setAccessToken = (t: string | null): void => {
-  adminAccessToken = t || null;
+  const next = t || null;
+  if (adminAccessToken !== next) {
+    mfaStatusCheckedToken = null;
+    mfaStatusCheck = null;
+  }
+  adminAccessToken = next;
 };
 export const getAccessToken = (): string | null => adminAccessToken;
 export const setClientAccessToken = (t: string | null): void => {
@@ -68,6 +75,8 @@ const clearSession = (): void => {
   adminAccessToken = null;
   clientAccessToken = null;
   refreshPromise = null;
+  mfaStatusCheckedToken = null;
+  mfaStatusCheck = null;
 };
 
 // ─── CSRF double-submit helper (same-origin only) ─────────────────────────
@@ -162,9 +171,12 @@ const tryRefresh = async (): Promise<string> => {
 };
 
 const redirectToLogin = (): void => {
+  const hadAdminSession = Boolean(adminAccessToken);
   clearSession();
   const p = window.location.pathname;
-  if (p.startsWith('/admin')) {
+  // The internal admin is a separate Vercel app rooted at `/`, while the
+  // public site shares this client package and must not be redirected.
+  if (p.startsWith('/admin') || (hadAdminSession && !p.startsWith('/portal'))) {
     toast.error('Session expired. Please login again.');
     setTimeout(() => {
       window.location.href = '/login';
@@ -300,33 +312,41 @@ export const clientApiPatch = <T = unknown>(endpoint: string, data: unknown): Pr
  * dashboard route; a setup ticket in the response means "enroll first".
  */
 const assertAdminMfa = async (): Promise<void> => {
-  if (!adminAccessToken) return;
-  try {
-    const status = (await apiRequest<{
-      required?: boolean;
-      setupTicket?: string;
-      methods?: MfaSetupMethod[];
-      remember?: boolean;
-    }>('GET', '/auth/mfa/status')) as {
-      required?: boolean;
-      setupTicket?: string;
-      methods?: MfaSetupMethod[];
-      remember?: boolean;
-    };
-    if (status.required && status.setupTicket) {
-      const payload: MfaSetupPayload = {
-        setupTicket: status.setupTicket,
-        methods: status.methods || [],
-        remember: status.remember !== false,
-      };
-      pendingMfaSetup = payload;
-      clearSession();
-      throw new MfaSetupRequiredError(payload);
+  const token = adminAccessToken;
+  if (!token || mfaStatusCheckedToken === token) return;
+  if (mfaStatusCheck?.token === token) return mfaStatusCheck.promise;
+
+  const promise = (async () => {
+    try {
+      const status = await apiRequest<{
+        required?: boolean;
+        setupTicket?: string;
+        methods?: MfaSetupMethod[];
+        remember?: boolean;
+      }>('GET', '/auth/mfa/status', null, token);
+      if (status.required && status.setupTicket) {
+        const payload: MfaSetupPayload = {
+          setupTicket: status.setupTicket,
+          methods: status.methods || [],
+          remember: status.remember !== false,
+        };
+        pendingMfaSetup = payload;
+        clearSession();
+        throw new MfaSetupRequiredError(payload);
+      }
+    } catch (error) {
+      if (error instanceof MfaSetupRequiredError) throw error;
+      // This safety probe is best-effort. Remember the attempt even on
+      // transient failure so parallel page loads cannot flood the auth API.
+    } finally {
+      if (adminAccessToken === token) mfaStatusCheckedToken = token;
     }
-  } catch (error) {
-    if (error instanceof MfaSetupRequiredError) throw error;
-    // Status is a safety net, not the enforcement point; never lock out a
-    // legitimate user because this extra probe failed.
+  })();
+  mfaStatusCheck = { token, promise };
+  try {
+    await promise;
+  } finally {
+    if (mfaStatusCheck?.promise === promise) mfaStatusCheck = null;
   }
 };
 

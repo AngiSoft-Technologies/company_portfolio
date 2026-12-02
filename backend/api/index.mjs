@@ -46338,14 +46338,29 @@ async function loadAssignmentRows(employeeId, preloaded) {
       reviewAssignmentIds: preloaded.reviewAssignmentIds ?? []
     };
   }
+  const optionalAssignmentRows = async (table, query) => {
+    try {
+      return await query();
+    } catch (error) {
+      let cause = error;
+      for (let depth = 0; cause && depth < 4; depth += 1, cause = cause.cause) {
+        const message2 = String(cause.message ?? "");
+        if (cause.code === "42P01" || /relation .* does not exist/i.test(message2)) {
+          console.warn(`[effective-access] optional ${table} assignments unavailable; returning no scoped grants`);
+          return [];
+        }
+      }
+      throw error;
+    }
+  };
   const [ptm, pe, bookings, enquiries, publications, serviceAssignments, reviewAssignments] = await Promise.all([
     db_default.orm.public.ProductTeamMember.where({ employeeId }).select("productId").all(),
     db_default.orm.public.ProjectEmployee.where({ employeeId }).select("projectId").all(),
     db_default.orm.public.Booking.where({ assignedToId: employeeId }).select("id").all(),
     db_default.orm.public.ContactEnquiry.where({ assigneeId: employeeId }).select("id").all(),
     db_default.orm.public.BlogPost.where({ authorId: employeeId }).select("id").all(),
-    db_default.orm.public.ServiceTeamMember.where({ employeeId }).select("serviceId").all(),
-    db_default.orm.public.TestimonialReviewAssignment.where({ employeeId }).select("testimonialId").all()
+    optionalAssignmentRows("ServiceTeamMember", () => db_default.orm.public.ServiceTeamMember.where({ employeeId }).select("serviceId").all()),
+    optionalAssignmentRows("TestimonialReviewAssignment", () => db_default.orm.public.TestimonialReviewAssignment.where({ employeeId }).select("testimonialId").all())
   ]);
   return {
     productTeamMemberIds: ptm,
@@ -60076,7 +60091,887 @@ function listSlowRequests(limit = 50) {
   };
 }
 
+// src/shared/services/executiveDashboard.ts
+var DASHBOARD_RANGES = ["today", "7d", "30d", "quarter", "year"];
+function parseRange(value) {
+  return DASHBOARD_RANGES.includes(String(value)) ? value : "30d";
+}
+var DAY = 864e5;
+var HOUR = 36e5;
+var CLOSED_OPP = /* @__PURE__ */ new Set(["won", "lost"]);
+var ACTIVE_PROJECT = /* @__PURE__ */ new Set(["PLANNING", "ACTIVE", "PAUSED"]);
+var OPEN_INVOICE = /* @__PURE__ */ new Set(["sent", "partially_paid"]);
+var OPEN_TICKET = /* @__PURE__ */ new Set(["open", "in_progress", "pending"]);
+var STAGE_RANK = { new: 0, qualified: 1, proposal: 2, negotiation: 3, won: 4 };
+var ts3 = (v) => {
+  if (!v) return NaN;
+  const n = new Date(String(v)).getTime();
+  return Number.isFinite(n) ? n : NaN;
+};
+var num = (v) => {
+  const n = Number(v ?? 0);
+  return Number.isFinite(n) ? n : 0;
+};
+var isKes = (r) => !r.currency || String(r.currency).toUpperCase() === "KES";
+var lower = (v) => String(v ?? "").toLowerCase();
+function resolveWindow(range, now) {
+  const d = new Date(now);
+  let start;
+  let bucket;
+  switch (range) {
+    case "today":
+      start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      bucket = "hour";
+      break;
+    case "7d":
+      start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 6).getTime();
+      bucket = "day";
+      break;
+    case "30d":
+      start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 29).getTime();
+      bucket = "day";
+      break;
+    case "quarter":
+      start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 7 * 12 - d.getDay()).getTime();
+      bucket = "week";
+      break;
+    case "year":
+    default:
+      start = new Date(d.getFullYear(), d.getMonth() - 11, 1).getTime();
+      bucket = "month";
+      break;
+  }
+  const len = now - start;
+  return { start, end: now, prevStart: start - len, prevEnd: start, bucket };
+}
+function bucketStarts(w) {
+  const out = [];
+  let cur = new Date(w.start);
+  while (cur.getTime() <= w.end) {
+    out.push(cur.getTime());
+    if (w.bucket === "hour") cur = new Date(cur.getTime() + HOUR);
+    else if (w.bucket === "day") cur = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + 1);
+    else if (w.bucket === "week") cur = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + 7);
+    else cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1);
+  }
+  return out;
+}
+var inWin = (t, a, b) => Number.isFinite(t) && t >= a && t <= b;
+function metric(value, previous) {
+  const changePct = previous === 0 ? null : Math.round((value - previous) / previous * 1e3) / 10;
+  return { value, previous, changePct };
+}
+var ACTION_LABELS = {
+  create: "created",
+  update: "updated",
+  delete: "deleted",
+  approve: "approved",
+  reject: "rejected",
+  login: "signed in",
+  publish: "published"
+};
+function describeAudit(action, entity) {
+  const a = String(action ?? "").trim();
+  const e = String(entity ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").trim();
+  const [verb, ...rest] = a.split(/[_.:\s]+/);
+  const past = ACTION_LABELS[lower(verb)];
+  const subject = e || rest.join(" ").replace(/^\w/, (c) => c.toUpperCase());
+  if (past && subject) return `${subject} ${past}`;
+  return a.replace(/[_.]+/g, " ").replace(/^\w/, (c) => c.toUpperCase()) || "Activity";
+}
+function buildExecutiveSummary(input, range, now = Date.now()) {
+  const w = resolveWindow(range, now);
+  const ageDays = (t) => Math.max(0, Math.floor((now - t) / DAY));
+  const staffName = new Map(
+    input.employees.map((e) => [String(e.id), [e.firstName, e.lastName].filter(Boolean).join(" ") || String(e.email ?? "")])
+  );
+  const owner = (id) => id ? staffName.get(String(id)) ?? null : null;
+  const clientName = new Map(input.clients.map((c) => [String(c.id), String(c.name ?? c.email ?? "")]));
+  const paid = input.payments.filter((p) => p.status === "SUCCEEDED" && isKes(p));
+  const sumPaid = (a, b) => paid.reduce((s, p) => inWin(ts3(p.createdAt), a, b) ? s + num(p.amount) : s, 0);
+  const revenue = metric(sumPaid(w.start, w.end), sumPaid(w.prevStart, w.prevEnd));
+  const starts = bucketStarts(w);
+  const series = starts.map((s, i) => {
+    const e = i + 1 < starts.length ? starts[i + 1] - 1 : w.end;
+    return { t: new Date(s).toISOString(), value: Math.round(sumPaid(s, e) * 100) / 100 };
+  });
+  const bookingType = new Map(
+    input.bookings.map((b) => [String(b.id), String(b.serviceTitle || b.productTitle || b.projectType || "Other")])
+  );
+  const bySource = /* @__PURE__ */ new Map();
+  for (const p of paid) {
+    if (!inWin(ts3(p.createdAt), w.start, w.end)) continue;
+    const k = p.bookingId && bookingType.get(String(p.bookingId)) || "Direct / unlinked";
+    bySource.set(k, (bySource.get(k) ?? 0) + num(p.amount));
+  }
+  const sortedSources = [...bySource.entries()].sort((a, b) => b[1] - a[1]);
+  const revenueBySource = sortedSources.slice(0, 5).map(([label, value]) => ({ label, value }));
+  const restTotal = sortedSources.slice(5).reduce((s, [, v]) => s + v, 0);
+  if (restTotal > 0) revenueBySource.push({ label: "Other", value: restTotal });
+  const nonKesCurrencies = [...new Set(input.payments.filter((p) => p.status === "SUCCEEDED" && !isKes(p)).map((p) => String(p.currency)))];
+  const countIn2 = (rows2, a, b, key = "createdAt") => rows2.filter((r) => inWin(ts3(r[key]), a, b)).length;
+  const newClients = metric(countIn2(input.clients, w.start, w.end), countIn2(input.clients, w.prevStart, w.prevEnd));
+  const newLeads = metric(countIn2(input.leads, w.start, w.end), countIn2(input.leads, w.prevStart, w.prevEnd));
+  const bookings = metric(countIn2(input.bookings, w.start, w.end), countIn2(input.bookings, w.prevStart, w.prevEnd));
+  const openOpps = input.opportunities.filter((o) => !CLOSED_OPP.has(lower(o.stage)) && isKes(o));
+  const pipelineValue = openOpps.reduce((s, o) => s + num(o.value), 0);
+  const weightedPipeline = openOpps.reduce((s, o) => s + num(o.value) * (num(o.probability) / 100), 0);
+  const oppsInWindow = input.opportunities.filter((o) => inWin(ts3(o.createdAt), w.start, w.end));
+  const reached = (rank) => oppsInWindow.filter((o) => (STAGE_RANK[lower(o.stage)] ?? -1) >= rank).length;
+  const funnel = [
+    { stage: "Leads", value: newLeads.value },
+    { stage: "Opportunities", value: oppsInWindow.length },
+    { stage: "Qualified", value: reached(1) },
+    { stage: "Proposal", value: reached(2) },
+    { stage: "Won", value: reached(4) }
+  ];
+  const closedInWindow = input.opportunities.filter(
+    (o) => CLOSED_OPP.has(lower(o.stage)) && inWin(ts3(o.updatedAt ?? o.createdAt), w.start, w.end)
+  );
+  const wonInWindow = closedInWindow.filter((o) => lower(o.stage) === "won");
+  const winRate = closedInWindow.length ? Math.round(wonInWindow.length / closedInWindow.length * 1e3) / 10 : null;
+  const activeProjects = input.clientProjects.filter((p) => ACTIVE_PROJECT.has(String(p.status)));
+  const isOverdue = (p) => Number.isFinite(ts3(p.dueAt)) && ts3(p.dueAt) < now;
+  const isAtRisk = (p) => isOverdue(p) || Number.isFinite(ts3(p.dueAt)) && ts3(p.dueAt) - now < 7 * DAY && num(p.progress) < 80;
+  const atRiskProjects = activeProjects.filter(isAtRisk);
+  const onTrackPct = activeProjects.length ? Math.round((activeProjects.length - atRiskProjects.length) / activeProjects.length * 100) : null;
+  const projectsByStatus = ["PLANNING", "ACTIVE", "PAUSED", "DELIVERED", "COMPLETED", "CANCELLED"].map((status2) => ({
+    status: status2,
+    value: input.clientProjects.filter((p) => p.status === status2).length
+  }));
+  const upcomingDeadlines = activeProjects.filter((p) => Number.isFinite(ts3(p.dueAt)) && ts3(p.dueAt) >= now && ts3(p.dueAt) - now <= 14 * DAY).sort((a, b) => ts3(a.dueAt) - ts3(b.dueAt)).slice(0, 6).map((p) => ({
+    id: String(p.id),
+    title: String(p.title ?? "Project"),
+    dueAt: String(p.dueAt),
+    progress: num(p.progress),
+    owner: owner(p.ownerId),
+    to: `/client-projects?focus=${encodeURIComponent(String(p.id))}`
+  }));
+  const openInvoices = input.invoices.filter((i) => OPEN_INVOICE.has(lower(i.status)) && isKes(i));
+  const receivables = openInvoices.reduce((s, i) => s + num(i.balanceDue), 0);
+  const overdueInvoices = openInvoices.filter((i) => Number.isFinite(ts3(i.dueAt)) && ts3(i.dueAt) < now);
+  const expensesIn = (a, b) => input.expenses.filter((e) => ["approved", "paid"].includes(lower(e.status)) && isKes(e) && inWin(ts3(e.createdAt), a, b)).reduce((s, e) => s + num(e.amount), 0);
+  const expenses = metric(expensesIn(w.start, w.end), expensesIn(w.prevStart, w.prevEnd));
+  const pendingPayments = input.payments.filter((p) => p.status === "PENDING" && isKes(p));
+  const groups = [];
+  const push = (g) => {
+    if (g.count > 0) groups.push(g);
+  };
+  push({
+    kind: "overdue_invoices",
+    label: "Overdue invoices",
+    severity: "critical",
+    count: overdueInvoices.length,
+    amount: overdueInvoices.reduce((s, i) => s + num(i.balanceDue), 0),
+    action: "Chase payment",
+    to: "/invoices",
+    permission: "invoices.view",
+    items: overdueInvoices.sort((a, b) => ts3(a.dueAt) - ts3(b.dueAt)).slice(0, 5).map((i) => ({
+      id: String(i.id),
+      title: `${i.number ?? "Invoice"} \xB7 ${clientName.get(String(i.clientId)) || "Client"}`,
+      meta: `KSh ${num(i.balanceDue).toLocaleString("en-KE")} due`,
+      ageDays: ageDays(ts3(i.dueAt)),
+      owner: owner(i.createdById),
+      to: `/invoices?focus=${encodeURIComponent(String(i.id))}`
+    }))
+  });
+  push({
+    kind: "projects_at_risk",
+    label: "Projects at risk",
+    severity: "high",
+    count: atRiskProjects.length,
+    action: "Review delivery",
+    to: "/client-projects",
+    permission: "client_projects.view_all",
+    items: atRiskProjects.sort((a, b) => ts3(a.dueAt) - ts3(b.dueAt)).slice(0, 5).map((p) => ({
+      id: String(p.id),
+      title: String(p.title ?? "Project"),
+      meta: isOverdue(p) ? `Overdue \xB7 ${num(p.progress)}% complete` : `Due soon \xB7 ${num(p.progress)}% complete`,
+      ageDays: isOverdue(p) ? ageDays(ts3(p.dueAt)) : 0,
+      owner: owner(p.ownerId),
+      to: `/client-projects?focus=${encodeURIComponent(String(p.id))}`
+    }))
+  });
+  const pendingApprovals = input.approvals.filter((a) => lower(a.status) === "pending");
+  push({
+    kind: "pending_approvals",
+    label: "Pending approvals",
+    severity: "medium",
+    count: pendingApprovals.length,
+    action: "Decide",
+    to: "/approvals",
+    permission: "approvals.view",
+    items: pendingApprovals.sort((a, b) => ts3(a.createdAt) - ts3(b.createdAt)).slice(0, 5).map((a) => ({
+      id: String(a.id),
+      title: String(a.title ?? a.entityType ?? "Approval"),
+      meta: a.amount != null ? `KSh ${num(a.amount).toLocaleString("en-KE")}` : String(a.entityType ?? ""),
+      ageDays: ageDays(ts3(a.createdAt)),
+      owner: owner(a.requestedById),
+      to: "/approvals"
+    }))
+  });
+  const staleBookings = input.bookings.filter(
+    (b) => ["SUBMITTED", "UNDER_REVIEW"].includes(String(b.status)) && now - ts3(b.createdAt) > DAY
+  );
+  push({
+    kind: "bookings_waiting",
+    label: "Bookings awaiting review",
+    severity: "high",
+    count: staleBookings.length,
+    action: "Respond",
+    to: "/bookings",
+    permission: "bookings.view_all",
+    items: staleBookings.sort((a, b) => ts3(a.createdAt) - ts3(b.createdAt)).slice(0, 5).map((b) => ({
+      id: String(b.id),
+      title: `${b.publicReference ?? ""} ${b.title ?? "Booking"}`.trim(),
+      meta: clientName.get(String(b.clientId)) || "Client",
+      ageDays: ageDays(ts3(b.createdAt)),
+      owner: owner(b.assignedToId),
+      to: `/bookings?focus=${encodeURIComponent(String(b.id))}`
+    }))
+  });
+  const staleLeads = input.leads.filter((l) => lower(l.status) === "new" && now - ts3(l.createdAt) > 2 * DAY);
+  push({
+    kind: "leads_unfollowed",
+    label: "Leads not followed up",
+    severity: "medium",
+    count: staleLeads.length,
+    action: "Follow up",
+    to: "/opportunities",
+    permission: "leads.view",
+    items: staleLeads.sort((a, b) => ts3(a.createdAt) - ts3(b.createdAt)).slice(0, 5).map((l) => ({
+      id: String(l.id),
+      title: String(l.name ?? "Lead"),
+      meta: [l.source, l.email].filter(Boolean).join(" \xB7 "),
+      ageDays: ageDays(ts3(l.createdAt)),
+      owner: owner(l.assignedToId),
+      to: "/opportunities"
+    }))
+  });
+  const breachedTickets = input.tickets.filter((t) => OPEN_TICKET.has(lower(t.status)) && t.slaBreachedAt);
+  push({
+    kind: "tickets_sla",
+    label: "Support tickets past SLA",
+    severity: "high",
+    count: breachedTickets.length,
+    action: "Resolve",
+    to: "/support-tickets",
+    permission: "support_tickets.view",
+    items: breachedTickets.slice(0, 5).map((t) => ({
+      id: String(t.id),
+      title: String(t.subject ?? "Ticket"),
+      meta: `${t.priority ?? "normal"} priority`,
+      ageDays: ageDays(ts3(t.createdAt)),
+      owner: owner(t.assignedToId),
+      to: "/support-tickets"
+    }))
+  });
+  const submittedExpenses = input.expenses.filter((e) => lower(e.status) === "submitted");
+  push({
+    kind: "expenses_review",
+    label: "Expenses awaiting review",
+    severity: "info",
+    count: submittedExpenses.length,
+    amount: submittedExpenses.filter(isKes).reduce((s, e) => s + num(e.amount), 0),
+    action: "Review",
+    to: "/expenses",
+    permission: "expenses.approve",
+    items: submittedExpenses.slice(0, 5).map((e) => ({
+      id: String(e.id),
+      title: String(e.title ?? "Expense"),
+      meta: `KSh ${num(e.amount).toLocaleString("en-KE")}`,
+      ageDays: ageDays(ts3(e.createdAt)),
+      owner: owner(e.submittedById),
+      to: "/expenses"
+    }))
+  });
+  const pendingLeave = input.leaveRequests.filter((l) => lower(l.status) === "pending");
+  push({
+    kind: "leave_pending",
+    label: "Leave requests pending",
+    severity: "info",
+    count: pendingLeave.length,
+    action: "Review",
+    to: "/leave-requests",
+    permission: "leave.approve",
+    items: pendingLeave.slice(0, 5).map((l) => ({
+      id: String(l.id),
+      title: owner(l.employeeId) ?? "Staff member",
+      meta: `${l.type ?? "Leave"} from ${String(l.startDate ?? "").slice(0, 10)}`,
+      ageDays: ageDays(ts3(l.createdAt)),
+      owner: owner(l.employeeId),
+      to: "/leave-requests"
+    }))
+  });
+  const sevRank = { critical: 0, high: 1, medium: 2, info: 3 };
+  groups.sort((a, b) => sevRank[a.severity] - sevRank[b.severity] || b.count - a.count);
+  const NOISE = /(^|[_.:\s])(refresh|token|session|login|logout|signin|signout|heartbeat|ping|mfa[_.]?challenge)([_.:\s]|$)/i;
+  const activity = [...input.auditLogs].filter((a) => !NOISE.test(String(a.action ?? ""))).sort((a, b) => ts3(b.createdAt) - ts3(a.createdAt)).slice(0, 10).map((a) => ({
+    id: String(a.id),
+    label: describeAudit(a.action, a.entity),
+    actor: owner(a.actorId) ?? (a.actorRole ? String(a.actorRole) : "System"),
+    at: String(a.createdAt)
+  }));
+  const recentBookings = [...input.bookings].sort((a, b) => ts3(b.createdAt) - ts3(a.createdAt)).slice(0, 6).map((b) => ({
+    id: String(b.id),
+    reference: String(b.publicReference ?? ""),
+    title: String(b.title ?? "Booking"),
+    client: clientName.get(String(b.clientId)) || null,
+    status: String(b.status ?? ""),
+    createdAt: String(b.createdAt)
+  }));
+  return {
+    range,
+    window: {
+      start: new Date(w.start).toISOString(),
+      end: new Date(w.end).toISOString(),
+      previousStart: new Date(w.prevStart).toISOString(),
+      previousEnd: new Date(w.prevEnd).toISOString(),
+      bucket: w.bucket
+    },
+    currency: "KES",
+    kpis: {
+      revenue,
+      newClients,
+      newLeads,
+      bookings,
+      expenses,
+      pipeline: { value: pipelineValue, weighted: Math.round(weightedPipeline), openCount: openOpps.length },
+      projects: { active: activeProjects.length, atRisk: atRiskProjects.length, onTrackPct },
+      winRate
+    },
+    revenueSeries: series,
+    revenueBySource,
+    nonKesCurrencies,
+    funnel,
+    projectsByStatus,
+    upcomingDeadlines,
+    finance: {
+      receivables,
+      overdueCount: overdueInvoices.length,
+      overdueAmount: overdueInvoices.reduce((s, i) => s + num(i.balanceDue), 0),
+      pendingPaymentsCount: pendingPayments.length,
+      pendingPaymentsAmount: pendingPayments.reduce((s, p) => s + num(p.amount), 0)
+    },
+    attention: groups,
+    activity,
+    recentBookings,
+    generatedAt: new Date(now).toISOString()
+  };
+}
+
+// src/shared/services/executiveAnalytics.ts
+var DEFAULT_TARGETS = {
+  monthlyRevenue: 15e5,
+  monthlyNewClients: 10,
+  monthlyLeads: 40,
+  winRate: 35,
+  onTimeDelivery: 90,
+  collectionRate: 85
+};
+var DAY2 = 864e5;
+var ts4 = (v) => {
+  if (!v) return NaN;
+  const n = new Date(String(v)).getTime();
+  return Number.isFinite(n) ? n : NaN;
+};
+var num2 = (v) => {
+  const n = Number(v ?? 0);
+  return Number.isFinite(n) ? n : 0;
+};
+var low = (v) => String(v ?? "").toLowerCase();
+var isKes2 = (r) => !r.currency || String(r.currency).toUpperCase() === "KES";
+var inWin2 = (t, a, b) => Number.isFinite(t) && t >= a && t <= b;
+var round = (n, d = 0) => Math.round(n * 10 ** d) / 10 ** d;
+var pct = (a, b) => b > 0 ? round(a / b * 100, 1) : null;
+var change = (a, b) => ({ value: a, previous: b, changePct: b === 0 ? null : round((a - b) / b * 100, 1) });
+var mean = (xs) => xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0;
+var pretty = (s) => s.replace(/[_-]+/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+function buckets(range, now) {
+  const w = resolveWindow(range, now);
+  const starts = [];
+  let cur = new Date(w.start);
+  while (cur.getTime() <= w.end) {
+    starts.push(cur.getTime());
+    if (w.bucket === "hour") cur = new Date(cur.getTime() + 36e5);
+    else if (w.bucket === "day") cur = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + 1);
+    else if (w.bucket === "week") cur = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + 7);
+    else cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1);
+  }
+  const spans = starts.map((s, i) => [s, i + 1 < starts.length ? starts[i + 1] - 1 : w.end]);
+  const len = w.end - w.start;
+  return { w, spans, prevSpans: spans.map(([a, b]) => [a - len, b - len]) };
+}
+function sumIn(rows2, key, dateKey, a, b, pred = () => true) {
+  let s = 0;
+  for (const r of rows2) if (pred(r) && inWin2(ts4(r[dateKey]), a, b)) s += num2(r[key]);
+  return s;
+}
+function countIn(rows2, dateKey, a, b, pred = () => true) {
+  let c = 0;
+  for (const r of rows2) if (pred(r) && inWin2(ts4(r[dateKey]), a, b)) c += 1;
+  return c;
+}
+function linreg(ys) {
+  const n = ys.length;
+  if (n < 2) return { slope: 0, intercept: ys[0] ?? 0 };
+  const xs = ys.map((_, i) => i);
+  const mx = mean(xs);
+  const my = mean(ys);
+  let num_ = 0;
+  let den = 0;
+  for (let i = 0; i < n; i++) {
+    num_ += (xs[i] - mx) * (ys[i] - my);
+    den += (xs[i] - mx) ** 2;
+  }
+  const slope = den === 0 ? 0 : num_ / den;
+  return { slope, intercept: my - slope * mx };
+}
+function buildExecutiveAnalytics(input, range, now = Date.now()) {
+  const { w, spans, prevSpans } = buckets(range, now);
+  const targets = { ...DEFAULT_TARGETS, ...input.targets ?? {} };
+  const paidPay = (r) => r.status === "SUCCEEDED" && isKes2(r);
+  const expensePaid = (r) => ["approved", "paid"].includes(low(r.status)) && isKes2(r);
+  const payoutDone = (r) => ["completed", "succeeded", "success", "paid", "processed"].includes(low(r.status)) && isKes2(r);
+  const slipPaid = (r) => ["paid", "approved"].includes(low(r.status)) && isKes2(r);
+  const clientName = new Map(input.clients.map((c) => [String(c.id), String(c.name ?? c.email ?? "Client")]));
+  const staffName = new Map(input.employees.map((e) => [String(e.id), [e.firstName, e.lastName].filter(Boolean).join(" ") || String(e.email ?? "Staff")]));
+  const pnl = spans.map(([a, b], i) => {
+    const revenue = sumIn(input.payments, "amount", "createdAt", a, b, paidPay);
+    const expenses = sumIn(input.expenses, "amount", "createdAt", a, b, expensePaid);
+    const payroll = sumIn(input.payslips, "netAmount", "createdAt", a, b, slipPaid);
+    const [pa, pb] = prevSpans[i];
+    return {
+      t: new Date(a).toISOString(),
+      revenue: round(revenue),
+      previousRevenue: round(sumIn(input.payments, "amount", "createdAt", pa, pb, paidPay)),
+      expenses: round(expenses + payroll),
+      profit: round(revenue - expenses - payroll)
+    };
+  });
+  const cashflow = spans.map(([a, b]) => {
+    const inflow = sumIn(input.payments, "amount", "createdAt", a, b, paidPay);
+    const outflow = sumIn(input.expenses, "amount", "createdAt", a, b, expensePaid) + sumIn(input.payouts, "amount", "createdAt", a, b, payoutDone) + sumIn(input.payslips, "netAmount", "createdAt", a, b, slipPaid);
+    return { t: new Date(a).toISOString(), inflow: round(inflow), outflow: round(outflow), net: round(inflow - outflow) };
+  });
+  const totRevenue = pnl.reduce((s, p) => s + p.revenue, 0);
+  const totCost = pnl.reduce((s, p) => s + p.expenses, 0);
+  const prevRevenue = pnl.reduce((s, p) => s + p.previousRevenue, 0);
+  const open = input.invoices.filter((i) => ["sent", "partially_paid"].includes(low(i.status)) && isKes2(i));
+  const agingBuckets = [
+    { label: "Not yet due", min: -Infinity, max: 0 },
+    { label: "1\u201330 days", min: 0, max: 30 },
+    { label: "31\u201360 days", min: 30, max: 60 },
+    { label: "61\u201390 days", min: 60, max: 90 },
+    { label: "90+ days", min: 90, max: Infinity }
+  ];
+  const aging = agingBuckets.map((bk) => {
+    const rows2 = open.filter((i) => {
+      const due = ts4(i.dueAt);
+      const age = Number.isFinite(due) ? (now - due) / DAY2 : -1;
+      return age > bk.min && age <= bk.max;
+    });
+    return { label: bk.label, value: round(rows2.reduce((s, i) => s + num2(i.balanceDue), 0)), count: rows2.length };
+  });
+  const invoicedInWin = input.invoices.filter((i) => isKes2(i) && inWin2(ts4(i.issuedAt ?? i.createdAt), w.start, w.end));
+  const collectionRate = pct(
+    invoicedInWin.reduce((s, i) => s + num2(i.amountPaid), 0),
+    invoicedInWin.reduce((s, i) => s + num2(i.total), 0)
+  );
+  const paymentStatus = ["SUCCEEDED", "PENDING", "FAILED", "REFUNDED"].map((st) => ({
+    label: pretty(st),
+    value: round(sumIn(input.payments, "amount", "createdAt", w.start, w.end, (r) => r.status === st && isKes2(r))),
+    count: countIn(input.payments, "createdAt", w.start, w.end, (r) => r.status === st)
+  }));
+  const refunds = paymentStatus.find((p) => p.label === "Refunded");
+  const byClient = /* @__PURE__ */ new Map();
+  const bookingClient = new Map(input.bookings.map((b) => [String(b.id), String(b.clientId ?? "")]));
+  for (const p of input.payments) {
+    if (!paidPay(p) || !inWin2(ts4(p.createdAt), w.start, w.end)) continue;
+    const cid = String(p.clientId ?? bookingClient.get(String(p.bookingId)) ?? "");
+    if (!cid) continue;
+    byClient.set(cid, (byClient.get(cid) ?? 0) + num2(p.amount));
+  }
+  const topClients = [...byClient.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, value]) => ({ id, label: clientName.get(id) ?? "Client", value: round(value) }));
+  const byType = /* @__PURE__ */ new Map();
+  for (const p of input.payments) {
+    if (!paidPay(p) || !inWin2(ts4(p.createdAt), w.start, w.end)) continue;
+    const bk = input.bookings.find((b) => String(b.id) === String(p.bookingId));
+    const k = bk ? pretty(String(bk.projectType ?? "Other")) : "Direct";
+    byType.set(k, (byType.get(k) ?? 0) + num2(p.amount));
+  }
+  const revenueByType = [...byType.entries()].map(([label, value]) => ({ label, value: round(value) })).sort((a, b) => b.value - a.value);
+  const leadsSeries = spans.map(([a, b], i) => ({
+    t: new Date(a).toISOString(),
+    leads: countIn(input.leads, "createdAt", a, b),
+    previous: countIn(input.leads, "createdAt", prevSpans[i][0], prevSpans[i][1])
+  }));
+  const srcMap = /* @__PURE__ */ new Map();
+  for (const l of input.leads) if (inWin2(ts4(l.createdAt), w.start, w.end)) srcMap.set(pretty(String(l.source || "Unknown")), (srcMap.get(pretty(String(l.source || "Unknown"))) ?? 0) + 1);
+  const leadSources = [...srcMap.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+  const leadsInWin = input.leads.filter((l) => inWin2(ts4(l.createdAt), w.start, w.end));
+  const convertedLeads = leadsInWin.filter((l) => ["converted", "won", "qualified"].includes(low(l.status))).length;
+  const quotesIn = input.quotes.filter((q) => inWin2(ts4(q.issuedAt ?? q.createdAt), w.start, w.end));
+  const quoteStatus = ["draft", "sent", "accepted", "rejected", "expired"].map((s) => ({
+    label: pretty(s),
+    value: quotesIn.filter((q) => low(q.status) === s).length,
+    amount: round(quotesIn.filter((q) => low(q.status) === s).reduce((t, q) => t + num2(q.total), 0))
+  }));
+  const quotesSent = quotesIn.filter((q) => low(q.status) !== "draft").length;
+  const quotesAccepted = quotesIn.filter((q) => low(q.status) === "accepted").length;
+  const closed = input.opportunities.filter((o) => ["won", "lost"].includes(low(o.stage)) && inWin2(ts4(o.updatedAt ?? o.createdAt), w.start, w.end));
+  const won = closed.filter((o) => low(o.stage) === "won");
+  const lost = closed.filter((o) => low(o.stage) === "lost");
+  const avgDeal = won.length ? round(won.reduce((s, o) => s + num2(o.value), 0) / won.length) : null;
+  const cycle = won.map((o) => (ts4(o.updatedAt) - ts4(o.createdAt)) / DAY2).filter((d2) => Number.isFinite(d2) && d2 >= 0);
+  const salesCycleDays = cycle.length ? round(mean(cycle), 1) : null;
+  const stageOrder = ["new", "qualified", "proposal", "negotiation", "won", "lost"];
+  const oppsByStage = stageOrder.map((s) => ({
+    label: pretty(s),
+    count: input.opportunities.filter((o) => low(o.stage) === s).length,
+    value: round(input.opportunities.filter((o) => low(o.stage) === s && isKes2(o)).reduce((t, o) => t + num2(o.value), 0))
+  }));
+  const lostReasons = /* @__PURE__ */ new Map();
+  for (const o of lost) lostReasons.set(pretty(String(o.lostReason || "Not recorded")), (lostReasons.get(pretty(String(o.lostReason || "Not recorded"))) ?? 0) + 1);
+  const oppWithLead = input.opportunities.filter((o) => o.leadId);
+  const leadsTotal = Math.max(input.leads.length, oppWithLead.length);
+  const flowWon = oppWithLead.filter((o) => low(o.stage) === "won").length;
+  const flowLost = oppWithLead.filter((o) => low(o.stage) === "lost").length;
+  const flowOpen = oppWithLead.length - flowWon - flowLost;
+  const directOpps = input.opportunities.length - oppWithLead.length;
+  const directWon = input.opportunities.filter((o) => !o.leadId && low(o.stage) === "won").length;
+  const directLost = input.opportunities.filter((o) => !o.leadId && low(o.stage) === "lost").length;
+  const flow = {
+    nodes: [{ name: "Leads" }, { name: "Direct deals" }, { name: "Opportunities" }, { name: "Not converted" }, { name: "Won" }, { name: "Lost" }, { name: "In progress" }],
+    links: [
+      { source: 0, target: 2, value: oppWithLead.length },
+      { source: 0, target: 3, value: Math.max(0, leadsTotal - oppWithLead.length) },
+      { source: 1, target: 2, value: directOpps },
+      { source: 2, target: 4, value: flowWon + directWon },
+      { source: 2, target: 5, value: flowLost + directLost },
+      { source: 2, target: 6, value: flowOpen + (directOpps - directWon - directLost) }
+    ]
+  };
+  const monthStart = (y, m) => new Date(y, m, 1).getTime();
+  const d = new Date(now);
+  const months = Array.from({ length: 9 }, (_, i) => monthStart(d.getFullYear(), d.getMonth() - 5 + i));
+  const actual = months.slice(0, 6).map((m, i) => sumIn(input.payments, "amount", "createdAt", m, (months[i + 1] ?? now) - 1, paidPay));
+  const reg = linreg(actual.slice(0, 5));
+  const forecast = months.map((m, i) => {
+    const end = (months[i + 1] ?? monthStart(d.getFullYear(), d.getMonth() + 4)) - 1;
+    const weighted = input.opportunities.filter((o) => !["won", "lost"].includes(low(o.stage)) && isKes2(o) && inWin2(ts4(o.expectedCloseDate), m, end)).reduce((s, o) => s + num2(o.value) * (num2(o.probability) / 100), 0);
+    const runRate = Math.max(0, reg.intercept + reg.slope * i);
+    return {
+      t: new Date(m).toISOString(),
+      actual: i < 6 ? round(actual[i]) : null,
+      forecast: i >= 5 ? round(i === 5 ? actual[5] : runRate + weighted) : null,
+      pipeline: i >= 6 ? round(weighted) : null
+    };
+  });
+  const nextQuarterForecast = forecast.slice(6).reduce((s, f) => s + num2(f.forecast), 0);
+  const activeProjects = input.clientProjects.filter((p) => ["PLANNING", "ACTIVE", "PAUSED"].includes(String(p.status)));
+  const completed = input.clientProjects.filter((p) => ["DELIVERED", "COMPLETED"].includes(String(p.status)));
+  const onTime = completed.filter((p) => !p.dueAt || ts4(p.deliveredAt ?? p.completedAt) <= ts4(p.dueAt) + DAY2).length;
+  const milestoneStatus = /* @__PURE__ */ new Map();
+  for (const m of input.milestones) milestoneStatus.set(pretty(String(m.status ?? "pending")), (milestoneStatus.get(pretty(String(m.status ?? "pending"))) ?? 0) + 1);
+  const progressBands = [
+    { label: "0\u201325%", min: 0, max: 25 },
+    { label: "26\u201350%", min: 26, max: 50 },
+    { label: "51\u201375%", min: 51, max: 75 },
+    { label: "76\u2013100%", min: 76, max: 100 }
+  ].map((b) => ({ label: b.label, value: activeProjects.filter((p) => num2(p.progress) >= b.min && num2(p.progress) <= b.max).length }));
+  const projectTimeline = activeProjects.filter((p) => p.dueAt).sort((a, b) => ts4(a.dueAt) - ts4(b.dueAt)).slice(0, 8).map((p) => ({
+    id: String(p.id),
+    title: String(p.title ?? "Project"),
+    progress: num2(p.progress),
+    start: String(p.startedAt ?? p.createdAt ?? ""),
+    due: String(p.dueAt),
+    overdue: ts4(p.dueAt) < now,
+    owner: staffName.get(String(p.ownerId)) ?? null
+  }));
+  const bookingsSeries = spans.map(([a, b], i) => ({
+    t: new Date(a).toISOString(),
+    bookings: countIn(input.bookings, "createdAt", a, b),
+    previous: countIn(input.bookings, "createdAt", prevSpans[i][0], prevSpans[i][1])
+  }));
+  const bStatus = /* @__PURE__ */ new Map();
+  for (const b of input.bookings) if (inWin2(ts4(b.createdAt), w.start, w.end)) bStatus.set(pretty(String(b.status)), (bStatus.get(pretty(String(b.status))) ?? 0) + 1);
+  const bookingStatus = [...bStatus.entries()].map(([label, value]) => ({ label, value }));
+  const heatFrom = Math.min(w.start, now - 90 * DAY2);
+  const heat = Array.from({ length: 7 }, () => Array(24).fill(0));
+  for (const src of [input.bookings, input.leads]) {
+    for (const r of src) {
+      const t = ts4(r.createdAt);
+      if (!inWin2(t, heatFrom, now)) continue;
+      const dt = new Date(t);
+      heat[(dt.getDay() + 6) % 7][dt.getHours()] += 1;
+    }
+  }
+  const workload = input.employees.map((e) => {
+    const id = String(e.id);
+    return {
+      id,
+      name: staffName.get(id) ?? "Staff",
+      projects: activeProjects.filter((p) => String(p.ownerId) === id).length,
+      bookings: input.bookings.filter((b) => String(b.assignedToId) === id && !["COMPLETED", "CANCELLED", "REJECTED", "DELIVERED"].includes(String(b.status))).length,
+      leads: input.leads.filter((l) => String(l.assignedToId) === id && !["converted", "lost"].includes(low(l.status))).length,
+      tickets: input.tickets.filter((t) => String(t.assignedToId) === id && ["open", "in_progress", "pending"].includes(low(t.status))).length
+    };
+  }).map((r) => ({ ...r, total: r.projects + r.bookings + r.leads + r.tickets })).filter((r) => r.total > 0).sort((a, b) => b.total - a.total).slice(0, 10);
+  const activeStaff = input.employees.filter((e) => e.acceptedAt);
+  const deptName = new Map(input.departments.map((dpt) => [String(dpt.id), String(dpt.name)]));
+  const byDept = /* @__PURE__ */ new Map();
+  for (const e of activeStaff) {
+    const k = deptName.get(String(e.departmentId)) ?? (e.department ? pretty(String(e.department)) : "Unassigned");
+    byDept.set(k, (byDept.get(k) ?? 0) + 1);
+  }
+  const headcountByDept = [...byDept.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+  const days14 = Array.from({ length: 14 }, (_, i) => {
+    const day = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 13 + i);
+    return day;
+  });
+  const attendanceSeries = days14.map((day) => {
+    const key = day.toISOString().slice(0, 10);
+    const recs = input.attendance.filter((a) => String(a.workDate ?? a.createdAt ?? "").slice(0, 10) === key);
+    const c = (s) => recs.filter((a) => low(a.status) === s).length;
+    return { t: day.toISOString(), present: c("present"), remote: c("remote"), leave: c("leave"), absent: c("absent") };
+  });
+  const todayKey2 = new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString().slice(0, 10);
+  const today = attendanceSeries.find((a) => a.t.slice(0, 10) === todayKey2) ?? attendanceSeries[attendanceSeries.length - 1];
+  const recorded14 = attendanceSeries.reduce((s, a) => s + a.present + a.remote + a.leave + a.absent, 0);
+  const absent14 = attendanceSeries.reduce((s, a) => s + a.absent, 0);
+  const payrollMonths = months.slice(0, 6).map((m, i) => {
+    const end = (months[i + 1] ?? now) - 1;
+    return {
+      t: new Date(m).toISOString(),
+      gross: round(input.payslips.filter((p) => inWin2(ts4(p.createdAt), m, end) && isKes2(p)).reduce((s, p) => s + num2(p.grossAmount), 0)),
+      net: round(input.payslips.filter((p) => inWin2(ts4(p.createdAt), m, end) && isKes2(p)).reduce((s, p) => s + num2(p.netAmount), 0))
+    };
+  });
+  const upcomingLeave = input.leaveRequests.filter((l) => ["approved", "pending"].includes(low(l.status)) && ts4(l.startDate) >= now - DAY2 && ts4(l.startDate) <= now + 30 * DAY2).sort((a, b) => ts4(a.startDate) - ts4(b.startDate)).slice(0, 6).map((l) => ({ id: String(l.id), name: staffName.get(String(l.employeeId)) ?? "Staff", type: pretty(String(l.type ?? "leave")), start: String(l.startDate), end: String(l.endDate ?? l.startDate), status: low(l.status) }));
+  const payingIn = (a, b) => {
+    const s = /* @__PURE__ */ new Set();
+    for (const p of input.payments) {
+      if (!paidPay(p) || !inWin2(ts4(p.createdAt), a, b)) continue;
+      const cid = String(p.clientId ?? bookingClient.get(String(p.bookingId)) ?? "");
+      if (cid) s.add(cid);
+    }
+    return s;
+  };
+  const curPaying = payingIn(w.start, w.end);
+  const prevPaying = payingIn(w.prevStart, w.prevEnd);
+  const retained = [...prevPaying].filter((c) => curPaying.has(c)).length;
+  const retentionRate = pct(retained, prevPaying.size);
+  const churnRate = retentionRate === null ? null : round(100 - retentionRate, 1);
+  const firstPaid = /* @__PURE__ */ new Map();
+  for (const p of input.payments) {
+    if (!paidPay(p)) continue;
+    const cid = String(p.clientId ?? bookingClient.get(String(p.bookingId)) ?? "");
+    const t = ts4(p.createdAt);
+    if (cid && Number.isFinite(t) && (!firstPaid.has(cid) || t < firstPaid.get(cid))) firstPaid.set(cid, t);
+  }
+  const clientMix = spans.map(([a, b]) => {
+    const set = payingIn(a, b);
+    let fresh = 0;
+    let returning = 0;
+    for (const c of set) inWin2(firstPaid.get(c) ?? NaN, a, b) ? fresh++ : returning++;
+    return { t: new Date(a).toISOString(), new: fresh, returning };
+  });
+  const clientsSeries = spans.map(([a, b]) => ({ t: new Date(a).toISOString(), clients: countIn(input.clients, "createdAt", a, b) }));
+  const renewalsDue = input.clientProjects.filter((p) => ["DELIVERED", "COMPLETED"].includes(String(p.status))).map((p) => ({ p, due: ts4(p.completedAt ?? p.deliveredAt) + 365 * DAY2 })).filter(({ due }) => Number.isFinite(due) && due >= now && due <= now + 90 * DAY2).sort((a, b) => a.due - b.due).slice(0, 6).map(({ p, due }) => ({ id: String(p.id), title: String(p.title ?? "Project"), client: clientName.get(String(p.clientId)) ?? null, due: new Date(due).toISOString() }));
+  const clientBubbles = [.../* @__PURE__ */ new Set([...byClient.keys()])].map((cid) => ({
+    name: clientName.get(cid) ?? "Client",
+    x: input.bookings.filter((b) => String(b.clientId) === cid).length,
+    y: round(byClient.get(cid) ?? 0),
+    z: input.clientProjects.filter((p) => String(p.clientId) === cid).length + 1
+  })).slice(0, 40);
+  const ticketsSeries = spans.map(([a, b]) => ({
+    t: new Date(a).toISOString(),
+    opened: countIn(input.tickets, "createdAt", a, b),
+    resolved: countIn(input.tickets, "updatedAt", a, b, (t) => ["resolved", "closed"].includes(low(t.status)))
+  }));
+  const resolution = input.tickets.filter((t) => ["resolved", "closed"].includes(low(t.status))).map((t) => (ts4(t.updatedAt) - ts4(t.createdAt)) / 36e5).filter((h) => Number.isFinite(h) && h >= 0);
+  const tStatus = /* @__PURE__ */ new Map();
+  for (const t of input.tickets) tStatus.set(pretty(String(t.status)), (tStatus.get(pretty(String(t.status))) ?? 0) + 1);
+  const ratings = input.testimonials.filter((t) => t.confirmed && !t.rejected && t.rating != null);
+  const ratingDist = [5, 4, 3, 2, 1].map((r) => ({ label: `${r} star${r === 1 ? "" : "s"}`, value: ratings.filter((t) => Math.round(num2(t.rating)) === r).length }));
+  const avgRating = ratings.length ? round(mean(ratings.map((t) => num2(t.rating))), 2) : null;
+  const slaBreaches = input.tickets.filter((t) => t.slaBreachedAt && ["open", "in_progress", "pending"].includes(low(t.status))).length;
+  const monthsInWindow = Math.max(1 / 30, (w.end - w.start) / (30 * DAY2));
+  const newClientsWin = countIn(input.clients, "createdAt", w.start, w.end);
+  const winRate = pct(won.length, closed.length);
+  const onTimeRate = pct(onTime, completed.length);
+  const targetProgress = [
+    { key: "revenue", label: "Revenue", actual: round(totRevenue), target: round(targets.monthlyRevenue * monthsInWindow), money: true },
+    { key: "clients", label: "New clients", actual: newClientsWin, target: Math.max(1, Math.round(targets.monthlyNewClients * monthsInWindow)) },
+    { key: "leads", label: "New leads", actual: leadsInWin.length, target: Math.max(1, Math.round(targets.monthlyLeads * monthsInWindow)) },
+    { key: "winRate", label: "Win rate", actual: winRate ?? 0, target: targets.winRate, percent: true },
+    { key: "onTime", label: "On-time delivery", actual: onTimeRate ?? 0, target: targets.onTimeDelivery, percent: true },
+    { key: "collection", label: "Collection rate", actual: collectionRate ?? 0, target: targets.collectionRate, percent: true }
+  ];
+  const clamp = (x) => Math.max(0, Math.min(100, round(x)));
+  const openOpps = input.opportunities.filter((o) => !["won", "lost"].includes(low(o.stage)));
+  const has2 = {
+    growth: totRevenue > 0 || prevRevenue > 0,
+    pipeline: openOpps.length > 0,
+    winRate: closed.length > 0,
+    delivery: completed.length > 0 || activeProjects.length > 0,
+    collections: collectionRate !== null,
+    satisfaction: avgRating !== null,
+    support: input.tickets.length > 0
+  };
+  const rawHealth = [
+    { axis: "Revenue growth", value: clamp(prevRevenue ? 50 + (totRevenue - prevRevenue) / prevRevenue * 100 : totRevenue > 0 ? 70 : 0) },
+    { axis: "Pipeline", value: clamp(input.opportunities.filter((o) => !["won", "lost"].includes(low(o.stage))).reduce((s, o) => s + num2(o.value) * num2(o.probability) / 100, 0) / Math.max(1, targets.monthlyRevenue * 3) * 100) },
+    { axis: "Win rate", value: clamp((winRate ?? 0) / Math.max(1, targets.winRate) * 100) },
+    { axis: "Delivery", value: clamp(onTimeRate ?? (activeProjects.length ? 60 : 0)) },
+    { axis: "Collections", value: clamp(collectionRate ?? 0) },
+    { axis: "Satisfaction", value: clamp(avgRating ? avgRating / 5 * 100 : 0) },
+    { axis: "Support", value: clamp(input.tickets.length ? 100 - slaBreaches / Math.max(1, input.tickets.length) * 100 : 100) }
+  ];
+  const hasByAxis = [has2.growth, has2.pipeline, has2.winRate, has2.delivery, has2.collections, has2.satisfaction, has2.support];
+  const health = rawHealth.map((h, i) => ({ axis: h.axis, value: hasByAxis[i] ? h.value : 0, hasData: hasByAxis[i] }));
+  const scored = health.filter((h) => h.hasData);
+  const healthScore = scored.length ? round(mean(scored.map((h) => h.value))) : null;
+  const days60 = Array.from({ length: 60 }, (_, i) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - 59 + i).getTime());
+  const daily = (rows2, key, pred) => days60.map((s) => key ? sumIn(rows2, key, "createdAt", s, s + DAY2 - 1, pred) : countIn(rows2, "createdAt", s, s + DAY2 - 1, pred));
+  const detect = (series, metricName, money3) => {
+    const m = mean(series);
+    const sd = Math.sqrt(mean(series.map((x) => (x - m) ** 2)));
+    if (sd === 0) return [];
+    return series.map((v, i) => ({ v, i, z: (v - m) / sd })).filter((p) => Math.abs(p.z) >= 2.5 && p.i >= 30).map((p) => ({
+      date: new Date(days60[p.i]).toISOString(),
+      metric: metricName,
+      value: round(p.v),
+      expected: round(m),
+      z: round(p.z, 2),
+      direction: p.z > 0 ? "spike" : "drop",
+      money: money3
+    }));
+  };
+  const anomalies = [
+    ...detect(daily(input.payments, "amount", paidPay), "Revenue", true),
+    ...detect(daily(input.leads, null, () => true), "Leads", false),
+    ...detect(daily(input.bookings, null, () => true), "Bookings", false)
+  ].sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, 6);
+  const insights = [];
+  const revChange = change(totRevenue, prevRevenue);
+  if (revChange.changePct !== null && Math.abs(revChange.changePct) >= 10) {
+    insights.push({
+      tone: revChange.changePct > 0 ? "good" : "warning",
+      title: `Revenue ${revChange.changePct > 0 ? "up" : "down"} ${Math.abs(revChange.changePct)}%`,
+      detail: `KSh ${round(totRevenue).toLocaleString("en-KE")} this period against KSh ${round(prevRevenue).toLocaleString("en-KE")} before.`,
+      to: "/payments"
+    });
+  }
+  if (totRevenue > 0) {
+    const margin = round((totRevenue - totCost) / totRevenue * 100, 1);
+    insights.push({ tone: margin >= 20 ? "good" : margin >= 0 ? "warning" : "critical", title: `Operating margin ${margin}%`, detail: `Costs (expenses + payroll) were KSh ${round(totCost).toLocaleString("en-KE")}.`, to: "/finance" });
+  }
+  if (revenueByType[0] && totRevenue > 0) {
+    const share = round(revenueByType[0].value / totRevenue * 100);
+    insights.push({ tone: share > 60 ? "warning" : "info", title: `${revenueByType[0].label} drives ${share}% of revenue`, detail: share > 60 ? "High concentration \u2014 diversify to reduce risk." : "A healthy, diversified revenue mix.", to: "/services" });
+  }
+  if (topClients[0] && totRevenue > 0) {
+    const share = round(topClients[0].value / totRevenue * 100);
+    if (share >= 30) insights.push({ tone: "warning", title: `${topClients[0].label} is ${share}% of revenue`, detail: "Client concentration risk \u2014 protect the account and broaden the base.", to: "/contacts" });
+  }
+  const overdue90 = aging[aging.length - 1];
+  if (overdue90.value > 0) insights.push({ tone: "critical", title: `KSh ${overdue90.value.toLocaleString("en-KE")} is 90+ days overdue`, detail: `${overdue90.count} invoice${overdue90.count === 1 ? "" : "s"} at high risk of write-off.`, to: "/invoices" });
+  if (leadSources[0]) insights.push({ tone: "info", title: `${leadSources[0].label} is the top lead source`, detail: `${leadSources[0].value} of ${leadsInWin.length} new leads this period.`, to: "/opportunities" });
+  if (winRate !== null) insights.push({ tone: winRate >= targets.winRate ? "good" : "warning", title: `Win rate ${winRate}% (target ${targets.winRate}%)`, detail: `${won.length} won, ${lost.length} lost this period.`, to: "/opportunities" });
+  if (nextQuarterForecast > 0) insights.push({ tone: "info", title: `KSh ${round(nextQuarterForecast).toLocaleString("en-KE")} forecast for the next 3 months`, detail: "Run-rate trend plus probability-weighted pipeline closing in each month.", to: "/opportunities" });
+  if (workload[0] && workload[0].total >= 8) insights.push({ tone: "warning", title: `${workload[0].name} carries ${workload[0].total} open items`, detail: "Consider rebalancing assignments across the team.", to: "/staff" });
+  if (slaBreaches > 0) insights.push({ tone: "critical", title: `${slaBreaches} support ticket${slaBreaches === 1 ? "" : "s"} past SLA`, detail: "Clients are waiting beyond the promised response time.", to: "/support-tickets" });
+  for (const a of anomalies.slice(0, 2)) {
+    insights.push({ tone: a.direction === "spike" ? "info" : "warning", title: `Unusual ${a.metric.toLowerCase()} ${a.direction} on ${new Date(a.date).toLocaleDateString("en-KE", { month: "short", day: "numeric" })}`, detail: `${a.money ? "KSh " : ""}${a.value.toLocaleString("en-KE")} vs a typical ${a.money ? "KSh " : ""}${a.expected.toLocaleString("en-KE")} (z = ${a.z}).` });
+  }
+  return {
+    targets,
+    targetProgress,
+    health,
+    healthScore,
+    finance: {
+      pnl,
+      cashflow,
+      totals: { revenue: round(totRevenue), costs: round(totCost), profit: round(totRevenue - totCost), margin: totRevenue ? round((totRevenue - totCost) / totRevenue * 100, 1) : null, revenueChange: revChange },
+      aging,
+      collectionRate,
+      paymentStatus,
+      refunds: { amount: refunds.value, count: refunds.count },
+      topClients,
+      revenueByType
+    },
+    sales: {
+      leadsSeries,
+      leadSources,
+      conversionRate: pct(convertedLeads, leadsInWin.length),
+      quoteStatus,
+      quoteAcceptance: pct(quotesAccepted, quotesSent),
+      winLoss: { won: won.length, lost: lost.length, winRate },
+      avgDealSize: avgDeal,
+      salesCycleDays,
+      oppsByStage,
+      lostReasons: [...lostReasons.entries()].map(([label, value]) => ({ label, value })),
+      flow,
+      forecast,
+      nextQuarterForecast: round(nextQuarterForecast)
+    },
+    operations: {
+      activeVsCompleted: { active: activeProjects.length, completed: completed.length },
+      onTimeRate,
+      progressBands,
+      milestones: [...milestoneStatus.entries()].map(([label, value]) => ({ label, value })),
+      projectTimeline,
+      bookingsSeries,
+      bookingStatus,
+      heatmap: { rows: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], cols: Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}`), values: heat },
+      workload
+    },
+    people: {
+      headcount: activeStaff.length,
+      headcountByDept,
+      attendanceSeries,
+      today,
+      absenteeismRate: recorded14 ? round(absent14 / recorded14 * 100, 1) : null,
+      leavePending: input.leaveRequests.filter((l) => low(l.status) === "pending").length,
+      upcomingLeave,
+      payroll: payrollMonths
+    },
+    clients: {
+      total: input.clients.length,
+      clientsSeries,
+      clientMix,
+      retentionRate,
+      churnRate,
+      renewalsDue,
+      bubbles: clientBubbles,
+      support: {
+        series: ticketsSeries,
+        byStatus: [...tStatus.entries()].map(([label, value]) => ({ label, value })),
+        avgResolutionHours: resolution.length ? round(mean(resolution), 1) : null,
+        slaBreaches
+      },
+      satisfaction: { avgRating, ratingDist, responses: ratings.length }
+    },
+    anomalies,
+    insights
+  };
+}
+
 // src/shared/routes/admin.ts
+var TARGETS_KEY = "dashboard.targets";
+var LAYOUT_KEY_PREFIX = "dashboard.layout.";
+var parseJsonSetting = (value) => {
+  if (value === null || value === void 0) return null;
+  if (typeof value === "object") return value;
+  try {
+    const parsed = JSON.parse(String(value));
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+};
 var ASSIGNABLE_ROLES = [
   "ADMIN",
   "MANAGER",
@@ -60248,6 +61143,180 @@ function adminRouter(prisma) {
       });
     } catch (err) {
       res.status(500).json({ error: "Server error" });
+    }
+  });
+  const EXEC_CACHE_MS = 6e4;
+  let execCache = null;
+  let execInflight = null;
+  const loadExecutiveRows = async (opts = {}) => {
+    if (!opts.fresh && execCache && Date.now() - execCache.at < EXEC_CACHE_MS) return execCache;
+    if (execInflight) return execInflight;
+    execInflight = (async () => {
+      const db2 = prisma.orm.public;
+      const tasks = [
+        ["payments", () => db2.Payment.select("id", "status", "amount", "currency", "bookingId", "clientId", "createdAt").all()],
+        ["clients", () => db2.Client.select("id", "name", "email", "createdAt").all()],
+        ["leads", () => db2.Lead.select("id", "name", "email", "source", "status", "assignedToId", "createdAt").all()],
+        ["opportunities", () => db2.Opportunity.select("id", "stage", "value", "currency", "probability", "leadId", "lostReason", "expectedCloseDate", "createdAt", "updatedAt").all()],
+        ["clientProjects", () => db2.ClientProject.select("id", "title", "status", "progress", "ownerId", "clientId", "dueAt", "startedAt", "deliveredAt", "completedAt", "createdAt").all()],
+        ["bookings", () => db2.Booking.select("id", "publicReference", "title", "status", "clientId", "assignedToId", "projectType", "serviceTitle", "productTitle", "createdAt").all()],
+        ["invoices", () => db2.Invoice.select("id", "number", "status", "total", "amountPaid", "balanceDue", "currency", "dueAt", "issuedAt", "clientId", "createdById", "createdAt").all()],
+        ["approvals", () => db2.ApprovalRequest.select("id", "title", "entityType", "amount", "status", "requestedById", "createdAt").all()],
+        ["expenses", () => db2.Expense.select("id", "title", "amount", "currency", "status", "submittedById", "createdAt").all()],
+        ["leaveRequests", () => db2.LeaveRequest.select("id", "employeeId", "type", "status", "startDate", "endDate", "createdAt").all()],
+        ["tickets", () => db2.SupportTicket.select("id", "subject", "status", "priority", "assignedToId", "slaBreachedAt", "createdAt", "updatedAt").all()],
+        ["auditLogs", () => db2.AuditLog.select("id", "action", "entity", "actorId", "actorRole", "createdAt").orderBy((a) => a.createdAt.desc()).limit(200).all()],
+        ["employees", () => db2.Employee.select("id", "firstName", "lastName", "email", "acceptedAt", "departmentId", "department").all()],
+        ["quotes", () => db2.Quote.select("id", "status", "total", "currency", "issuedAt", "createdAt").all()],
+        ["payouts", () => db2.Payout.select("id", "status", "amount", "currency", "createdAt").all()],
+        ["payslips", () => db2.Payslip.select("id", "status", "grossAmount", "netAmount", "currency", "createdAt").all()],
+        ["milestones", () => db2.ProjectMilestone.select("id", "status", "dueAt", "completedAt").all()],
+        ["testimonials", () => db2.Testimonial.select("id", "rating", "confirmed", "rejected", "createdAt").all()],
+        ["departments", () => db2.Department.select("id", "name").all()],
+        ["attendance", () => db2.AttendanceRecord.select("id", "employeeId", "status", "workDate", "createdAt").all()],
+        ["targetsRow", () => getSettingRow(TARGETS_KEY)]
+      ];
+      const rows2 = {};
+      const degraded = [];
+      let next = 0;
+      const worker = async () => {
+        while (next < tasks.length) {
+          const [key, run] = tasks[next++];
+          try {
+            rows2[key] = await run();
+          } catch {
+            try {
+              rows2[key] = await run();
+            } catch {
+              rows2[key] = key === "targetsRow" ? null : [];
+              if (key !== "targetsRow") degraded.push(key);
+            }
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: 5 }, worker));
+      const { targetsRow, ...rest } = rows2;
+      const result = { rows: { ...rest, targets: parseJsonSetting(targetsRow?.value) }, degraded };
+      execCache = { at: Date.now(), ...result };
+      return result;
+    })().finally(() => {
+      execInflight = null;
+    });
+    return execInflight;
+  };
+  router5.get("/dashboard/executive", requireAdmin, async (req, res) => {
+    try {
+      const range = parseRange(req.query.range);
+      const { rows: rows2, degraded } = await loadExecutiveRows({ fresh: req.query.fresh === "1" });
+      const now = Date.now();
+      res.set("Cache-Control", "private, max-age=30");
+      res.json({
+        ...buildExecutiveSummary(rows2, range, now),
+        analytics: buildExecutiveAnalytics(rows2, range, now),
+        degraded
+      });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to build executive dashboard" });
+    }
+  });
+  const targetsSchema = z22.object({
+    monthlyRevenue: z22.number().min(0).max(1e12),
+    monthlyNewClients: z22.number().int().min(0).max(1e5),
+    monthlyLeads: z22.number().int().min(0).max(1e6),
+    winRate: z22.number().min(0).max(100),
+    onTimeDelivery: z22.number().min(0).max(100),
+    collectionRate: z22.number().min(0).max(100)
+  }).partial().strict();
+  router5.get("/dashboard/targets", requireAdmin, async (_req, res) => {
+    const row = await getSettingRow(TARGETS_KEY).catch(() => null);
+    res.json({ ...DEFAULT_TARGETS, ...parseJsonSetting(row?.value) ?? {} });
+  });
+  router5.put("/dashboard/targets", requireAdmin, async (req, res) => {
+    if (req.user?.role !== "SUPER_ADMIN") return res.status(403).json({ error: "Only SUPER_ADMIN can change company targets" });
+    const parsed = targetsSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Validation failed", details: parsed.error.issues });
+    try {
+      const current = parseJsonSetting((await getSettingRow(TARGETS_KEY).catch(() => null))?.value) ?? {};
+      const next = { ...DEFAULT_TARGETS, ...current, ...parsed.data };
+      await writeSettingRow(TARGETS_KEY, JSON.stringify(next));
+      execCache = null;
+      await logAudit({ action: "update_dashboard_targets", entity: "Setting", entityId: TARGETS_KEY, actorId: req.user?.sub, actorRole: req.user?.role, meta: parsed.data }).catch(() => {
+      });
+      res.json(next);
+    } catch {
+      res.status(500).json({ error: "Failed to save targets" });
+    }
+  });
+  const layoutSchema = z22.object({
+    profile: z22.string().max(40),
+    widgets: z22.array(z22.object({ id: z22.string().max(60), hidden: z22.boolean().optional(), size: z22.enum(["s", "m", "l", "full"]).optional() })).max(80)
+  }).strict();
+  router5.get("/dashboard/layout", requireAdmin, async (req, res) => {
+    const row = await getSettingRow(`${LAYOUT_KEY_PREFIX}${req.user?.sub}`).catch(() => null);
+    res.json(parseJsonSetting(row?.value) ?? null);
+  });
+  router5.put("/dashboard/layout", requireAdmin, async (req, res) => {
+    const parsed = layoutSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Validation failed", details: parsed.error.issues });
+    try {
+      await writeSettingRow(`${LAYOUT_KEY_PREFIX}${req.user?.sub}`, JSON.stringify(parsed.data));
+      res.json(parsed.data);
+    } catch {
+      res.status(500).json({ error: "Failed to save layout" });
+    }
+  });
+  router5.post("/dashboard/briefing", requireAdmin, async (req, res) => {
+    try {
+      const range = parseRange(req.body?.range);
+      const { rows: rows2 } = await loadExecutiveRows();
+      const now = Date.now();
+      const summary = buildExecutiveSummary(rows2, range, now);
+      const a = buildExecutiveAnalytics(rows2, range, now);
+      const facts = {
+        range,
+        revenue: summary.kpis.revenue,
+        newClients: summary.kpis.newClients,
+        pipeline: summary.kpis.pipeline,
+        projects: summary.kpis.projects,
+        margin: a.finance.totals.margin,
+        collectionRate: a.finance.collectionRate,
+        winRate: a.sales.winLoss.winRate,
+        forecastNext3Months: a.sales.nextQuarterForecast,
+        healthScore: a.healthScore,
+        attention: summary.attention.map((g) => ({ label: g.label, count: g.count, severity: g.severity })),
+        anomalies: a.anomalies.map((x) => ({ metric: x.metric, direction: x.direction, date: x.date.slice(0, 10) })),
+        insights: a.insights.map((i) => i.title)
+      };
+      let text6 = null;
+      let source = "rules";
+      try {
+        const { config } = await loadAIConfig(prisma);
+        if (config?.baseUrl && config?.model) {
+          text6 = await aiComplete(config, [
+            { role: "system", content: 'You are the chief of staff for AngiSoft Technologies. Write a crisp executive briefing for the founder: 3 short sections \u2014 "Where we are", "What changed", "What to do next" (max 3 bullets). Use KSh. Be specific and numeric. No preamble.' },
+            { role: "user", content: JSON.stringify(facts) }
+          ], { maxTokens: 500, temperature: 0.3, timeoutMs: 2e4 });
+          source = "ai";
+        }
+      } catch {
+        text6 = null;
+      }
+      if (!text6) {
+        const top = summary.attention.slice(0, 3).map((g) => `- ${g.action}: ${g.count} ${g.label.toLowerCase()}`);
+        text6 = [
+          "**Where we are**",
+          `Revenue KSh ${summary.kpis.revenue.value.toLocaleString("en-KE")} (${summary.kpis.revenue.changePct ?? "n/a"}% vs previous period); company health score ${a.healthScore === null ? "not yet measurable (no data)" : `${a.healthScore}/100`}.`,
+          "",
+          "**What changed**",
+          ...a.insights.slice(0, 3).map((i) => `- ${i.title}`),
+          "",
+          "**What to do next**",
+          ...top.length ? top : ["- Nothing urgent \u2014 focus on pipeline growth."]
+        ].join("\n");
+      }
+      res.json({ text: text6, source, generatedAt: new Date(now).toISOString() });
+    } catch {
+      res.status(500).json({ error: "Failed to generate briefing" });
     }
   });
   router5.get("/bookings", requireAdminOrStaff, async (req, res) => {
@@ -61497,6 +62566,7 @@ function staffDashboardRouter(prisma) {
         }
       });
     } catch (err) {
+      console.error("[staff-dashboard] effective-access failed", err);
       res.status(500).json({ error: "Server error" });
     }
   });
@@ -65465,7 +66535,7 @@ import { z as z47 } from "zod";
 import { and as and9 } from "@prisma/orm-postgres/orm-client";
 
 // src/modules/identity/services/statutory.ts
-var num = (env3, fallback) => {
+var num3 = (env3, fallback) => {
   const v = Number(env3);
   return Number.isFinite(v) && env3 !== void 0 && env3 !== "" ? v : fallback;
 };
@@ -65513,19 +66583,19 @@ function computeStatutoryDeductions(grossAmount) {
   const gross = Math.max(0, Number(grossAmount) || 0);
   if (gross <= 0) return [];
   const lines = [];
-  const shifRate = num(process.env.PAYROLL_SHIF_RATE, 0.0275);
-  const shifMin = num(process.env.PAYROLL_SHIF_MIN, 300);
-  const shifMax = num(process.env.PAYROLL_SHIF_MAX, 9500);
+  const shifRate = num3(process.env.PAYROLL_SHIF_RATE, 0.0275);
+  const shifMin = num3(process.env.PAYROLL_SHIF_MIN, 300);
+  const shifMax = num3(process.env.PAYROLL_SHIF_MAX, 9500);
   const shif = Math.min(shifMax, Math.max(shifMin, gross * shifRate));
   if (shif > 0) lines.push({ label: "SHIF", amount: round2(shif), statutory: true });
-  const nssfRate = num(process.env.PAYROLL_NSSF_RATE, 0.06);
-  const nssfUel = num(process.env.PAYROLL_NSSF_UEL, 108e3);
+  const nssfRate = num3(process.env.PAYROLL_NSSF_RATE, 0.06);
+  const nssfUel = num3(process.env.PAYROLL_NSSF_UEL, 108e3);
   const nssf = Math.min(gross, nssfUel) * nssfRate;
   if (nssf > 0) lines.push({ label: "NSSF", amount: round2(nssf), statutory: true });
-  const levyRate = num(process.env.PAYROLL_HOUSING_LEVY_RATE, 0.015);
+  const levyRate = num3(process.env.PAYROLL_HOUSING_LEVY_RATE, 0.015);
   const levy = gross * levyRate;
   if (levy > 0) lines.push({ label: "Housing Levy", amount: round2(levy), statutory: true });
-  const relief = num(process.env.PAYROLL_PAYE_RELIEF, 2400);
+  const relief = num3(process.env.PAYROLL_PAYE_RELIEF, 2400);
   const peye = Math.max(0, progressiveTax(gross, payeBands()) - relief);
   if (peye > 0) lines.push({ label: "PAYE", amount: round2(peye), statutory: true });
   return lines;
@@ -71867,9 +72937,9 @@ function parseMetaWebhook(payload, network) {
   const out = [];
   for (const entry of payload?.entry || []) {
     const pageId = entry?.id ? String(entry.id) : null;
-    for (const change of entry?.changes || []) {
-      const value = change?.value ?? {};
-      const field = String(change?.field ?? "");
+    for (const change2 of entry?.changes || []) {
+      const value = change2?.value ?? {};
+      const field = String(change2?.field ?? "");
       if (field === "messages" || value?.item === "message" || value?.message) {
         const fromId = value?.sender?.id ? String(value.sender.id) : value?.from?.id ? String(value.from.id) : null;
         const messageId = value?.message?.mid || value?.message?.id || value?.id;
@@ -72187,8 +73257,8 @@ function assertMetaOperation(operation) {
 }
 function hasMetaLeadEvent(payload) {
   for (const entry of payload?.entry || []) {
-    for (const change of entry?.changes || []) {
-      if (String(change?.field ?? "") === "leadgen" || change?.value?.leadgen_id) return true;
+    for (const change2 of entry?.changes || []) {
+      if (String(change2?.field ?? "") === "leadgen" || change2?.value?.leadgen_id) return true;
     }
   }
   return false;
@@ -72209,9 +73279,9 @@ async function ingestMetaLeadEvent(prisma, payload, opts = {}) {
   const network = opts.network ?? "META_FACEBOOK";
   let stored = 0;
   for (const entry of entries) {
-    for (const change of entry?.changes || []) {
-      if (String(change?.field ?? "") !== "leadgen" && !change?.value?.leadgen_id) continue;
-      const value = change?.value ?? {};
+    for (const change2 of entry?.changes || []) {
+      if (String(change2?.field ?? "") !== "leadgen" && !change2?.value?.leadgen_id) continue;
+      const value = change2?.value ?? {};
       const leadgenId = String(value.leadgen_id ?? value.id ?? "");
       if (!leadgenId) continue;
       let fields = leadFields(value);
@@ -74212,8 +75282,8 @@ async function sendWhatsAppTemplate(input) {
 function extractWhatsAppMessages(payload) {
   const out = [];
   for (const entry of payload?.entry || []) {
-    for (const change of entry?.changes || []) {
-      const value = change?.value;
+    for (const change2 of entry?.changes || []) {
+      const value = change2?.value;
       const phoneNumberId = value?.metadata?.phone_number_id;
       const displayPhoneNumber = value?.metadata?.display_phone_number;
       const contacts = Array.isArray(value?.contacts) ? value.contacts : [];
@@ -74239,8 +75309,8 @@ function extractWhatsAppMessages(payload) {
 function extractWhatsAppStatuses(payload) {
   const out = [];
   for (const entry of payload?.entry || []) {
-    for (const change of entry?.changes || []) {
-      const value = change?.value;
+    for (const change2 of entry?.changes || []) {
+      const value = change2?.value;
       const phoneNumberId = value?.metadata?.phone_number_id;
       for (const st of value?.statuses || []) {
         out.push({ id: st.id, status: st.status, timestamp: st.timestamp, recipientId: st.recipient_id, errors: st.errors, phoneNumberId });
@@ -78068,7 +79138,7 @@ app.use("/v1/admin/webhook-inbox", webhookInboxRouter(db_default));
 app.use("/v1/admin/config", runtimeConfigRouter());
 app.use("/v1/admin", aiConfigRouter(db_default));
 app.use("/v1/admin", aiAssistRouter(db_default));
-app.use("/v1/admin", renewalsRouter(db_default));
+app.use("/v1/admin/renewals", renewalsRouter(db_default));
 app.use("/v1/admin/agents", agentsRouter(db_default));
 app.use("/v1/admin/boardroom", boardroomRouter(db_default));
 app.use("/v1/admin/communications", communicationsOverviewRouter(db_default));
@@ -78085,19 +79155,19 @@ app.use("/v1/admin/communications/templates", communicationsTemplatesRouter(db_d
 app.use("/v1/admin/communications/workflow", communicationsWorkflowRouter(db_default));
 app.use("/v1/communications/webhooks", communicationsWebhooksRouter(db_default));
 app.use("/v1/finance/accounting", financeAccountingRouter(db_default));
-app.use("/v1/admin/finance", financeOverviewRouter(db_default));
-app.use("/v1/admin/finance", financeAccountsRouter(db_default));
-app.use("/v1/admin/finance", financeAuditRouter(db_default));
-app.use("/v1/admin/finance", financeBeneficiariesRouter(db_default));
-app.use("/v1/admin/finance", financeCapabilitiesRouter(db_default));
-app.use("/v1/admin/finance", financeConnectionsRouter(db_default));
-app.use("/v1/admin/finance", financeDisputesRouter(db_default));
-app.use("/v1/admin/finance", financePayoutsRouter(db_default));
-app.use("/v1/admin/finance", financeReconciliationRouter(db_default));
-app.use("/v1/admin/finance", financeRefundsRouter(db_default));
-app.use("/v1/admin/finance", financeReportsRouter(db_default));
-app.use("/v1/admin/finance", financeSettlementsRouter(db_default));
-app.use("/v1/admin/finance", financeTransactionsRouter(db_default));
+app.use("/v1/admin/finance/overview", financeOverviewRouter(db_default));
+app.use("/v1/admin/finance/accounts", financeAccountsRouter(db_default));
+app.use("/v1/admin/finance/audit", financeAuditRouter(db_default));
+app.use("/v1/admin/finance/beneficiaries", financeBeneficiariesRouter(db_default));
+app.use("/v1/admin/finance/capabilities", financeCapabilitiesRouter(db_default));
+app.use("/v1/admin/finance/connections", financeConnectionsRouter(db_default));
+app.use("/v1/admin/finance/disputes", financeDisputesRouter(db_default));
+app.use("/v1/admin/finance/payouts", financePayoutsRouter(db_default));
+app.use("/v1/admin/finance/reconciliation", financeReconciliationRouter(db_default));
+app.use("/v1/admin/finance/refunds", financeRefundsRouter(db_default));
+app.use("/v1/admin/finance/reports", financeReportsRouter(db_default));
+app.use("/v1/admin/finance/settlements", financeSettlementsRouter(db_default));
+app.use("/v1/admin/finance/transactions", financeTransactionsRouter(db_default));
 app.use("/v1/finance/webhooks", financeWebhooksRouter(db_default));
 app.use("/v1/admin/staff", employeeEmailsRouter(db_default));
 app.use("/v1/staff-dashboard", staffDashboardRouter(db_default));

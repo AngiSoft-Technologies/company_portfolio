@@ -413,7 +413,7 @@ app.use('/v1/admin/webhook-inbox', webhookInboxRouter(prisma));
 app.use('/v1/admin/config', runtimeConfigRouter());
 app.use('/v1/admin', aiConfigRouter(prisma));
 app.use('/v1/admin', aiAssistRouter(prisma));
-app.use('/v1/admin', renewalsRouter(prisma));
+app.use('/v1/admin/renewals', renewalsRouter(prisma));
 app.use('/v1/admin/agents', agentsRouter(prisma));
 app.use('/v1/admin/boardroom', boardroomRouter(prisma));
 app.use('/v1/admin/communications', communicationsOverviewRouter(prisma));
@@ -432,19 +432,22 @@ app.use('/v1/communications/webhooks', communicationsWebhooksRouter(prisma));
 
 // Additive accounting slices (credit notes, tax rates, AR/AP, commissions).
 app.use('/v1/finance/accounting', financeAccountingRouter(prisma));
-app.use('/v1/admin/finance', financeOverviewRouter(prisma));
-app.use('/v1/admin/finance', financeAccountsRouter(prisma));
-app.use('/v1/admin/finance', financeAuditRouter(prisma));
-app.use('/v1/admin/finance', financeBeneficiariesRouter(prisma));
-app.use('/v1/admin/finance', financeCapabilitiesRouter(prisma));
-app.use('/v1/admin/finance', financeConnectionsRouter(prisma));
-app.use('/v1/admin/finance', financeDisputesRouter(prisma));
-app.use('/v1/admin/finance', financePayoutsRouter(prisma));
-app.use('/v1/admin/finance', financeReconciliationRouter(prisma));
-app.use('/v1/admin/finance', financeRefundsRouter(prisma));
-app.use('/v1/admin/finance', financeReportsRouter(prisma));
-app.use('/v1/admin/finance', financeSettlementsRouter(prisma));
-app.use('/v1/admin/finance', financeTransactionsRouter(prisma));
+// Keep each finance subdomain on its own mount. Several routers expose a
+// `/:id` compatibility path; mounting them all at the common prefix caused
+// the accounts router to treat `/payouts`, `/refunds`, etc. as account IDs.
+app.use('/v1/admin/finance/overview', financeOverviewRouter(prisma));
+app.use('/v1/admin/finance/accounts', financeAccountsRouter(prisma));
+app.use('/v1/admin/finance/audit', financeAuditRouter(prisma));
+app.use('/v1/admin/finance/beneficiaries', financeBeneficiariesRouter(prisma));
+app.use('/v1/admin/finance/capabilities', financeCapabilitiesRouter(prisma));
+app.use('/v1/admin/finance/connections', financeConnectionsRouter(prisma));
+app.use('/v1/admin/finance/disputes', financeDisputesRouter(prisma));
+app.use('/v1/admin/finance/payouts', financePayoutsRouter(prisma));
+app.use('/v1/admin/finance/reconciliation', financeReconciliationRouter(prisma));
+app.use('/v1/admin/finance/refunds', financeRefundsRouter(prisma));
+app.use('/v1/admin/finance/reports', financeReportsRouter(prisma));
+app.use('/v1/admin/finance/settlements', financeSettlementsRouter(prisma));
+app.use('/v1/admin/finance/transactions', financeTransactionsRouter(prisma));
 app.use('/v1/finance/webhooks', financeWebhooksRouter(prisma));
 app.use('/v1/admin/staff', employeeEmailsRouter(prisma));
 app.use('/v1/staff-dashboard', staffDashboardRouter(prisma));

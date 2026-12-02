@@ -346,10 +346,6 @@ export default function MetaCommandCenter() {
   const [reading, setReading] = useState(false);
 
   const [mcpOperation, setMcpOperation] = useState<McpOperation>('mcp.social');
-  const toolsResource = useResource<unknown>(
-    `${CAPABILITIES}/mcp/tools?operation=${encodeURIComponent(mcpOperation)}`,
-  );
-  const tools = useMemo(() => normalizeTools(toolsResource.data), [toolsResource.data]);
   const [selectedTool, setSelectedTool] = useState('');
   const [mcpArguments, setMcpArguments] = useState('{}');
   const [mcpResult, setMcpResult] = useState<unknown>(null);
@@ -364,11 +360,20 @@ export default function MetaCommandCenter() {
   const [writing, setWriting] = useState(false);
 
   const writeAllowed = can('communications.social.respond');
+  const readStatus = statusByOperation.get(readOperation);
+  const mcpStatus = statusByOperation.get(mcpOperation);
+  // Capabilities load first. Avoid requesting a catalogue from an MCP server
+  // the API has already identified as unconfigured (which otherwise returns
+  // an expected 400 and pollutes the browser console on every page visit).
+  const toolsResource = useResource<unknown>(
+    mcpStatus?.available === true
+      ? `${CAPABILITIES}/mcp/tools?operation=${encodeURIComponent(mcpOperation)}`
+      : null,
+  );
+  const tools = useMemo(() => normalizeTools(toolsResource.data), [toolsResource.data]);
   const activeTool = tools.find((tool) => tool.name === selectedTool)?.name ?? tools[0]?.name ?? '';
   const activeToolRecord = tools.find((tool) => tool.name === activeTool);
   const activeToolDescription = activeToolRecord?.description;
-  const readStatus = statusByOperation.get(readOperation);
-  const mcpStatus = statusByOperation.get(mcpOperation);
   const writeStatus = statusByOperation.get(writeAction);
   const moderationAllowed = writeAllowed && writeStatus?.available === true;
 
@@ -642,8 +647,8 @@ export default function MetaCommandCenter() {
           </Field>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <Button variant="outline" onClick={() => void toolsResource.reload()}>
-            {toolsResource.loading ? 'Loading…' : 'Refresh tools'}
+          <Button variant="outline" disabled={mcpStatus?.available !== true} onClick={() => void toolsResource.reload()}>
+            {mcpStatus?.available !== true ? 'Tools unavailable' : toolsResource.loading ? 'Loading…' : 'Refresh tools'}
           </Button>
           {toolsResource.error ? <span className="text-sm text-[var(--danger-fg)]">{toolsResource.error}</span> : null}
           {!toolsResource.loading && !toolsResource.error && tools.length === 0 ? (

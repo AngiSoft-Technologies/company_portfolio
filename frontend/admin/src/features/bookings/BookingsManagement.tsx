@@ -41,14 +41,18 @@ export function BookingsManagement() {
   }, [load]);
 
   const openDetail = async (row: BookingRow) => {
-    const ref = asStr(row, 'reference');
+    const bookingId = String(row.id || '');
+    if (!bookingId) {
+      setDetailError('This booking is missing its record ID. Refresh the list and try again.');
+      return;
+    }
     setDetailLoading(true);
     setDetailError(null);
     setDetail(null);
     try {
       // `/v1/bookings/:id` requires an email proof-of-possession query param,
       // so admins read detail through the admin router instead.
-      const json = await apiFetch(`/v1/admin/bookings/${encodeURIComponent(ref)}`);
+      const json = await apiFetch(`/v1/admin/bookings/${encodeURIComponent(bookingId)}`);
       setDetail((json ?? {}) as Rec);
     } catch (e) {
       setDetailError((e as Error).message || 'Failed to load booking detail');
@@ -59,13 +63,17 @@ export function BookingsManagement() {
   };
 
   const setStatus = async (row: BookingRow, status: string) => {
-    const ref = asStr(row, 'reference');
-    setBusyRef(ref);
+    const bookingId = String(row.id || '');
+    if (!bookingId) {
+      setError('This booking is missing its record ID. Refresh the list and try again.');
+      return;
+    }
+    setBusyRef(bookingId);
     setError(null);
     try {
-      await apiFetch(`/v1/bookings/admin/${encodeURIComponent(ref)}/status`, { method: 'PATCH', body: { status } });
+      await apiFetch(`/v1/bookings/admin/${encodeURIComponent(bookingId)}/status`, { method: 'PATCH', body: { status } });
       setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, status } : r)));
-      setDetail((prev) => (prev && String(prev.reference) === ref ? { ...prev, status } : prev));
+      setDetail((prev) => (prev && String(prev.id) === bookingId ? { ...prev, status } : prev));
     } catch (e) {
       setError((e as Error).message || 'Failed to update status');
     } finally {
@@ -81,13 +89,17 @@ export function BookingsManagement() {
   };
 
   const removeBooking = async (row: BookingRow) => {
-    const ref = asStr(row, 'reference');
-    setBusyRef(ref);
+    const bookingId = String(row.id || '');
+    if (!bookingId) {
+      setError('This booking is missing its record ID. Refresh the list and try again.');
+      return;
+    }
+    setBusyRef(bookingId);
     setError(null);
     try {
       // There is no DELETE for bookings — the workflow expresses removal as a
       // terminal stage transition, which preserves the audit trail.
-      await apiFetch(`/v1/bookings/admin/${encodeURIComponent(ref)}/stage`, {
+      await apiFetch(`/v1/bookings/admin/${encodeURIComponent(bookingId)}/stage`, {
         method: 'PATCH',
         body: { stage: 'cancelled' },
       });
@@ -157,10 +169,10 @@ export function BookingsManagement() {
               render: (r) => (
                 <button
                   onClick={() => void advance(r)}
-                  disabled={busyRef === refOf(r)}
+                  disabled={busyRef === r.id}
                   className="rounded border border-[var(--border)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
                 >
-                  {busyRef === refOf(r) ? 'Updating…' : 'Advance'}
+                  {busyRef === r.id ? 'Updating…' : 'Advance'}
                 </button>
               ),
             },
