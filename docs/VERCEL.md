@@ -19,21 +19,23 @@ The admin project is a separate deployment from the public website. Do not point
 The Vercel CLI inspection on 2026-12-02 confirmed `www.angisoft.co.ke` and
 `angisoft.co.ke` on the web project, `admin.angisoft.co.ke` on the admin
 project, and `api.angisoft.co.ke` on the API project. The web and admin
-production deployment builds created from commit `134494e` had no output
-because the root `.vercelignore` excluded `frontend/` and `packages/`. That
-ignore rule is corrected; the current production web and admin deployments
-were rebuilt with the monorepo files available. The site root redirects to
-`www`, which returns HTTP 200; admin `/` and `/login` return HTTP 200.
+production deployments were rebuilt from commit `bd3662f` with the corrected
+root `.vercelignore`; `www.angisoft.co.ke` returns HTTP 200, the apex redirects
+to `www`, and admin `/` returns HTTP 200.
 
 The API production deployment is Ready and owns `api.angisoft.co.ke`. Its
-`/health` endpoint passed five consecutive checks with the Neon database
-connected, and `/v1/products` returns four records both directly and through
-the web same-origin proxy. The executive dashboard endpoint correctly rejects
-unauthenticated requests with HTTP 401; its real authenticated payload remains
-unverified because the login requires MFA and no authenticated session was
-available. The deployed daemon logs DNS failures for the configured Upstash
-Redis hostname, so worker and realtime verification remains open. The agent
-sweep is temporarily scheduled every 15 minutes for the Vercel Hobby plan.
+`/health` endpoint returns HTTP 200 with Neon connected. A production
+authenticated check for `sangera@angisoft.co.ke` returned `SUPER_ADMIN`;
+`/v1/staff-dashboard/effective-access` and
+`/v1/admin/dashboard/executive?range=30d` returned HTTP 200 with no degraded
+sources. The real 30-day KPIs are currently zero (revenue, new clients, leads,
+pipeline, and active projects); the response includes 30 revenue buckets and 2
+attention groups. Migrations `20261123050000_add_assignment_scope_models` and
+`20261123060000_phase2_delivery_slices` are applied, with all 22 expected
+tables verified. The 15-minute agent schedule is registered and active, but
+recent invocations fail because the configured Redis hostname
+`fly-company-portfolio-redis.upstash.io` does not resolve; worker and realtime
+verification remains blocked until a reachable Redis endpoint is configured.
 
 The Vercel projects are linked to the `AngiSoft-Technologies/company_portfolio`
 GitHub repository. Merges to `main` trigger their Vercel Git deployments. The
