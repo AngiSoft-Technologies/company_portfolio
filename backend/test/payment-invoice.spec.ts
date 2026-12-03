@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest';
 
 /**
@@ -61,7 +62,7 @@ const h = vi.hoisted(() => {
 
     function buildFacade() {
         const facade: any = {
-            orm: { public: {} as Record<string, unknown> },
+            orm: nsOrm({}),
             transaction: async (fn: any) => fn(facade),
         };
         for (const model of Object.keys(store)) facade.orm.public[model] = queryable(model);

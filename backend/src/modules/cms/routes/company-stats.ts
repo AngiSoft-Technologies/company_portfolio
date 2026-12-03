@@ -25,7 +25,7 @@ export default function companyStatsRouter(prisma: Db = db) {
     const router = Router();
 
     router.get('/', asyncHandler(async (_req, res) => {
-        const stats = await prisma.orm.public.CompanyStat
+        const stats = await prisma.orm.content.CompanyStat
             .where({ published: true })
             .orderBy((s: any) => s.order.asc())
             .all();
@@ -33,7 +33,7 @@ export default function companyStatsRouter(prisma: Db = db) {
     }));
 
     router.get('/admin', requireAuth, requireAccess('company_stats.view', ['ADMIN', 'MARKETING', 'MANAGER']), asyncHandler(async (_req: AuthRequest, res) => {
-        const stats = await prisma.orm.public.CompanyStat
+        const stats = await prisma.orm.content.CompanyStat
             .orderBy((s: any) => s.order.asc())
             .all();
         res.json(stats);
@@ -42,7 +42,7 @@ export default function companyStatsRouter(prisma: Db = db) {
     const createHandler = asyncHandler(async (req: AuthRequest, res) => {
         const parsed = createSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const stat = await prisma.orm.public.CompanyStat.create({
+        const stat = await prisma.orm.content.CompanyStat.create({
             id: newId(),
             updatedAt: ts(),
             label: parsed.data.label,
@@ -64,12 +64,12 @@ export default function companyStatsRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const payload: any = {};
         for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) payload[k] = v;
-        const stat = await prisma.orm.public.CompanyStat.where({ id: req.params.id }).update(payload);
+        const stat = await prisma.orm.content.CompanyStat.where({ id: req.params.id }).update(payload);
         res.json(stat);
     });
 
     const deleteHandler = asyncHandler(async (req: AuthRequest, res) => {
-        await prisma.orm.public.CompanyStat.where({ id: req.params.id }).delete();
+        await prisma.orm.content.CompanyStat.where({ id: req.params.id }).delete();
         res.json({ ok: true });
     });
 

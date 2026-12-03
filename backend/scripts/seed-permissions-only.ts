@@ -44,7 +44,7 @@ async function main(): Promise<void> {
     }
     console.log(`Registry: ${PERMISSION_KEYS.length} keys, ${ROLES.length} roles — integrity OK`);
 
-    const existingPermissions = await prisma.orm.public.Permission.where((p) => p.key.in([...PERMISSION_KEYS])).all();
+    const existingPermissions = await prisma.orm.identity.Permission.where((p) => p.key.in([...PERMISSION_KEYS])).all();
     const existingByKey = new Map(existingPermissions.map((p) => [p.key, p]));
     const missingPermissions = PERMISSIONS.filter((p) => !existingByKey.has(p.key));
     console.log(`Permissions: ${existingPermissions.length} present, ${missingPermissions.length} missing${dryRun ? ' (dry-run)' : ''}`);
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
     if (!dryRun) {
         for (const permission of missingPermissions) {
             await prisma.transaction(async (tx) => {
-                await tx.orm.public.Permission.create({
+                await tx.orm.identity.Permission.create({
                     id: newId(),
                     key: permission.key,
                     description: permission.description ?? permission.key.replace(/\./g, ' '),
@@ -65,7 +65,7 @@ async function main(): Promise<void> {
     // Refresh after creation so grants can resolve every canonical key.
     const allPermissions = dryRun
         ? existingPermissions
-        : await prisma.orm.public.Permission.where((p) => p.key.in([...PERMISSION_KEYS])).all();
+        : await prisma.orm.identity.Permission.where((p) => p.key.in([...PERMISSION_KEYS])).all();
     const permissionIdByKey = new Map(allPermissions.map((p) => [p.key, p.id]));
 
     let rolesCreated = 0;
@@ -73,14 +73,14 @@ async function main(): Promise<void> {
     const roleProblems: string[] = [];
 
     for (const definition of ROLES) {
-        const existing = await prisma.orm.public.AppRole.where({ key: definition.key }).first();
+        const existing = await prisma.orm.identity.AppRole.where({ key: definition.key }).first();
         let roleId = existing?.id;
         if (!roleId) {
             if (dryRun) {
                 rolesCreated += 1;
                 roleId = `dry-run:${definition.key}`;
             } else {
-                const created = await prisma.transaction(async (tx) => tx.orm.public.AppRole.create({
+                const created = await prisma.transaction(async (tx) => tx.orm.identity.AppRole.create({
                     id: newId(),
                     key: definition.key,
                     name: definition.name,
@@ -99,14 +99,14 @@ async function main(): Promise<void> {
         }
         const existingGrants = dryRun
             ? []
-            : await prisma.orm.public.RolePermission.where({ roleId }).all();
+            : await prisma.orm.identity.RolePermission.where({ roleId }).all();
         const grantedIds = new Set(existingGrants.map((grant) => grant.permissionId));
         const missingGrants = expected.filter((key) => !grantedIds.has(permissionIdByKey.get(key)!));
 
         for (const key of missingGrants) {
             if (!dryRun) {
                 const permissionId = permissionIdByKey.get(key)!;
-                await prisma.transaction(async (tx) => tx.orm.public.RolePermission.create({ roleId, permissionId }));
+                await prisma.transaction(async (tx) => tx.orm.identity.RolePermission.create({ roleId, permissionId }));
             }
             grantsCreated += 1;
         }

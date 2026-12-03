@@ -132,11 +132,11 @@ export default function staffDashboardRouter(prisma: Db) {
             query.aggregate((a: any) => ({ n: a.count() })).then((r: any) => r.n);
 
         const [products, projects, bookings, enquiries, publications] = await Promise.all([
-            count(prisma.orm.public.ProductTeamMember.where({ employeeId })),
-            count(prisma.orm.public.ProjectEmployee.where({ employeeId })),
-            count(prisma.orm.public.Booking.where({ assignedToId: employeeId })),
-            count(prisma.orm.public.ContactEnquiry.where({ assigneeId: employeeId })),
-            count(prisma.orm.public.BlogPost.where({ authorId: employeeId })),
+            count(prisma.orm.content.ProductTeamMember.where({ employeeId })),
+            count(prisma.orm.projects.ProjectEmployee.where({ employeeId })),
+            count(prisma.orm.bookings.Booking.where({ assignedToId: employeeId })),
+            count(prisma.orm.crm.ContactEnquiry.where({ assigneeId: employeeId })),
+            count(prisma.orm.content.BlogPost.where({ authorId: employeeId })),
         ]);
 
         return { products, projects, bookings, enquiries, publications };
@@ -201,7 +201,7 @@ export default function staffDashboardRouter(prisma: Db) {
             const [result, assignmentCounts, employee] = await Promise.all([
                 getEffectivePermissions({ employeeId, systemRole: req.user?.role }),
                 loadAssignmentCounts(employeeId),
-                prisma.orm.public.Employee
+                prisma.orm.identity.Employee
                     .where({ id: employeeId })
                     .select('departmentId', 'positionId', 'preferences')
                     .first(),
@@ -242,7 +242,7 @@ export default function staffDashboardRouter(prisma: Db) {
 
     router.get('/profile', async (req: AuthRequest, res) => {
         try {
-            const employee = await prisma.orm.public.Employee
+            const employee = await prisma.orm.identity.Employee
                 .where({ id: req.user?.sub as string })
                 .select(...profileSelectFields)
                 .first();
@@ -281,7 +281,7 @@ export default function staffDashboardRouter(prisma: Db) {
             if (preferences !== undefined) {
                 const patch = normalizePreferences(preferences);
                 if (patch) {
-                    const current = await prisma.orm.public.Employee
+                    const current = await prisma.orm.identity.Employee
                         .where({ id: req.user?.sub as string })
                         .select('preferences')
                         .first();
@@ -292,7 +292,7 @@ export default function staffDashboardRouter(prisma: Db) {
                 }
             }
 
-            const updated = await prisma.orm.public.Employee.where({ id: req.user?.sub as string }).update({
+            const updated = await prisma.orm.identity.Employee.where({ id: req.user?.sub as string }).update({
                 firstName,
                 lastName,
                 phone,
@@ -325,7 +325,7 @@ export default function staffDashboardRouter(prisma: Db) {
     router.post('/profile/password', async (req: AuthRequest, res) => {
         try {
             const { currentPassword, newPassword } = req.body;
-            const employee = await prisma.orm.public.Employee
+            const employee = await prisma.orm.identity.Employee
                 .where({ id: req.user?.sub as string })
                 .select('passwordHash')
                 .first();
@@ -344,7 +344,7 @@ export default function staffDashboardRouter(prisma: Db) {
             }
 
             const hash = await bcrypt.hash(newPassword, 10);
-            await prisma.orm.public.Employee.where({ id: req.user?.sub as string }).update({ passwordHash: hash });
+            await prisma.orm.identity.Employee.where({ id: req.user?.sub as string }).update({ passwordHash: hash });
 
             res.json({ ok: true });
         } catch (err: any) {
@@ -357,7 +357,7 @@ export default function staffDashboardRouter(prisma: Db) {
             const file = req.file;
             if (!file) return res.status(400).json({ error: 'No file uploaded' });
 
-            const fileRecord = await prisma.orm.public.File.create({
+            const fileRecord = await prisma.orm.storage.File.create({
                 id: newId(),
                 ownerType: 'employee',
                 ownerId: req.user?.sub ?? null,
@@ -368,7 +368,7 @@ export default function staffDashboardRouter(prisma: Db) {
                 uploadedBy: req.user?.sub ?? null,
             });
 
-            await prisma.orm.public.Employee.where({ id: req.user?.sub as string }).update({
+            await prisma.orm.identity.Employee.where({ id: req.user?.sub as string }).update({
                 avatarUrl: file.path,
             });
 
@@ -380,7 +380,7 @@ export default function staffDashboardRouter(prisma: Db) {
 
     router.get('/profile/documents', async (req: AuthRequest, res) => {
         try {
-            const documents = await prisma.orm.public.File
+            const documents = await prisma.orm.storage.File
                 .where({ ownerType: 'employee_document', ownerId: req.user?.sub as string })
                 .orderBy((f) => f.createdAt.desc())
                 .all();
@@ -397,7 +397,7 @@ export default function staffDashboardRouter(prisma: Db) {
 
             const { documentType = 'document', label, isPublic } = req.body;
 
-            const fileRecord = await prisma.orm.public.File.create({
+            const fileRecord = await prisma.orm.storage.File.create({
                 id: newId(),
                 ownerType: 'employee_document',
                 ownerId: req.user?.sub ?? null,
@@ -421,7 +421,7 @@ export default function staffDashboardRouter(prisma: Db) {
 
     router.put('/profile/documents/:fileId', async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.File
+            const existing = await prisma.orm.storage.File
                 .where({ id: req.params.fileId })
                 .where({ ownerType: 'employee_document', ownerId: req.user?.sub as string })
                 .first();
@@ -429,7 +429,7 @@ export default function staffDashboardRouter(prisma: Db) {
 
             const { documentType, label, isPublic } = req.body;
             const existingMetadata = metadataObject(existing.metadata);
-            const file = await prisma.orm.public.File.where({ id: existing.id }).update({
+            const file = await prisma.orm.storage.File.where({ id: existing.id }).update({
                 metadata: {
                     ...existingMetadata,
                     documentType: documentType || existingMetadata.documentType || 'document',
@@ -445,12 +445,12 @@ export default function staffDashboardRouter(prisma: Db) {
 
     router.delete('/profile/documents/:fileId', async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.File
+            const existing = await prisma.orm.storage.File
                 .where({ id: req.params.fileId })
                 .where({ ownerType: 'employee_document', ownerId: req.user?.sub as string })
                 .first();
             if (!existing) return res.status(404).json({ error: 'Document not found' });
-            await prisma.orm.public.File.where({ id: existing.id }).delete();
+            await prisma.orm.storage.File.where({ id: existing.id }).delete();
             res.status(204).send();
         } catch (err: any) {
             res.status(500).json({ error: 'Server error' });
@@ -459,7 +459,7 @@ export default function staffDashboardRouter(prisma: Db) {
 
     router.get('/services', async (req: AuthRequest, res) => {
         try {
-            const services = await prisma.orm.public.Service
+            const services = await prisma.orm.content.Service
                 .where({ authorId: req.user?.sub as string })
                 .orderBy((s) => s.createdAt.desc())
                 .all();
@@ -471,7 +471,7 @@ export default function staffDashboardRouter(prisma: Db) {
 
     router.get('/projects', async (req: AuthRequest, res) => {
         try {
-            const projects = await prisma.orm.public.Project
+            const projects = await prisma.orm.projects.Project
                 .where({ authorId: req.user?.sub as string })
                 .orderBy((p) => p.createdAt.desc())
                 .all();
@@ -483,7 +483,7 @@ export default function staffDashboardRouter(prisma: Db) {
 
     router.get('/posts', async (req: AuthRequest, res) => {
         try {
-            const posts = await prisma.orm.public.BlogPost
+            const posts = await prisma.orm.content.BlogPost
                 .where({ authorId: req.user?.sub as string })
                 .orderBy((p) => p.createdAt.desc())
                 .all();
@@ -495,7 +495,7 @@ export default function staffDashboardRouter(prisma: Db) {
 
     router.get('/bookings', async (req: AuthRequest, res) => {
         try {
-            const bookings = await prisma.orm.public.Booking
+            const bookings = await prisma.orm.bookings.Booking
                 .where({ assignedToId: req.user?.sub as string })
                 .include('client')
                 .include('files')

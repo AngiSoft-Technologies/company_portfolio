@@ -46,29 +46,29 @@ async function main() {
 
     const ownerEmails = ['sangera@angisoft.co.ke', 'admin@angisoft.co.ke'];
     const [existingOwner, legacyAdmin] = await Promise.all([
-        prisma.orm.public.Employee.where({ email: 'sangera@angisoft.co.ke' }).first(),
-        prisma.orm.public.Employee.where({ email: 'admin@angisoft.co.ke' }).first(),
+        prisma.orm.identity.Employee.where({ email: 'sangera@angisoft.co.ke' }).first(),
+        prisma.orm.identity.Employee.where({ email: 'admin@angisoft.co.ke' }).first(),
     ]);
 
     if (legacyAdmin && existingOwner && legacyAdmin.id !== existingOwner.id) {
         // Preserve the Prof Angera record as canonical; remove the legacy shell.
         // Related records are reassigned where safe before deletion.
         await prisma.transaction(async (tx) => {
-            await tx.orm.public.RefreshToken.where({ employeeId: legacyAdmin.id }).deleteAndCount();
-            await tx.orm.public.TwoFactorBackupCode.where({ employeeId: legacyAdmin.id }).deleteAndCount();
-            await tx.orm.public.MfaMethod.where({ employeeId: legacyAdmin.id }).deleteAndCount();
-            await tx.orm.public.MfaChallenge.where({ employeeId: legacyAdmin.id }).deleteAndCount();
-            await tx.orm.public.WebAuthnCredential.where({ employeeId: legacyAdmin.id }).deleteAndCount();
-            await tx.orm.public.EmployeeRoleAssignment.where({ employeeId: legacyAdmin.id }).deleteAndCount();
-            await tx.orm.public.EmployeePermission.where({ employeeId: legacyAdmin.id }).deleteAndCount();
-            await tx.orm.public.Employee.where({ id: legacyAdmin.id }).delete();
+            await tx.orm.identity.RefreshToken.where({ employeeId: legacyAdmin.id }).deleteAndCount();
+            await tx.orm.identity.TwoFactorBackupCode.where({ employeeId: legacyAdmin.id }).deleteAndCount();
+            await tx.orm.identity.MfaMethod.where({ employeeId: legacyAdmin.id }).deleteAndCount();
+            await tx.orm.identity.MfaChallenge.where({ employeeId: legacyAdmin.id }).deleteAndCount();
+            await tx.orm.identity.WebAuthnCredential.where({ employeeId: legacyAdmin.id }).deleteAndCount();
+            await tx.orm.identity.EmployeeRoleAssignment.where({ employeeId: legacyAdmin.id }).deleteAndCount();
+            await tx.orm.identity.EmployeePermission.where({ employeeId: legacyAdmin.id }).deleteAndCount();
+            await tx.orm.identity.Employee.where({ id: legacyAdmin.id }).delete();
         });
         console.log('♻️  Removed legacy super-admin shell account (admin@angisoft.co.ke)');
     }
 
-    const ownerRecord = await prisma.orm.public.Employee.where({ email: 'sangera@angisoft.co.ke' }).first();
+    const ownerRecord = await prisma.orm.identity.Employee.where({ email: 'sangera@angisoft.co.ke' }).first();
     if (!ownerRecord) {
-        await prisma.orm.public.Employee.create({
+        await prisma.orm.identity.Employee.create({
             id: newId(),
             firstName: 'Prof Angera',
             lastName: 'Silas',
@@ -87,7 +87,7 @@ async function main() {
         } as any);
         console.log('✅ Owner/super-admin account created (sangera@angisoft.co.ke)');
     } else {
-        await prisma.orm.public.Employee.where({ id: ownerRecord.id }).update({
+        await prisma.orm.identity.Employee.where({ id: ownerRecord.id }).update({
             firstName: ownerRecord.firstName || 'Prof Angera',
             lastName: ownerRecord.lastName || 'Silas',
             role: 'SUPER_ADMIN',
@@ -99,7 +99,7 @@ async function main() {
         console.log('ℹ️  Owner/super-admin account ensured (sangera@angisoft.co.ke)');
     }
 
-    const admin = await prisma.orm.public.Employee.where({ email: 'sangera@angisoft.co.ke' }).first();
+    const admin = await prisma.orm.identity.Employee.where({ email: 'sangera@angisoft.co.ke' }).first();
     const overwritePublicContent = process.env.SEED_OVERWRITE_PUBLIC_CONTENT === 'true';
 
     // Canonical permission registry — the single source of truth.
@@ -116,9 +116,9 @@ async function main() {
 
     for (const key of permissionKeys) {
         await prisma.transaction(async (tx) => {
-            const existingPermission = await tx.orm.public.Permission.where({ key }).first();
+            const existingPermission = await tx.orm.identity.Permission.where({ key }).first();
             if (!existingPermission) {
-                await tx.orm.public.Permission.create({
+                await tx.orm.identity.Permission.create({
                     id: newId(),
                     key,
                     description: PERMISSION_BY_KEY.get(key)?.description ?? key.replace(/\./g, ' '),
@@ -143,16 +143,16 @@ async function main() {
 
     for (const definition of roleDefinitions) {
         const role = await prisma.transaction(async (tx) => {
-            const existingRole = await tx.orm.public.AppRole.where({ key: definition.key }).first();
+            const existingRole = await tx.orm.identity.AppRole.where({ key: definition.key }).first();
             if (existingRole) {
-                return tx.orm.public.AppRole.where({ key: definition.key }).update({
+                return tx.orm.identity.AppRole.where({ key: definition.key }).update({
                     name: definition.name,
                     description: definition.description,
                     system: true,
                     updatedAt: ts()
                 });
             }
-            return tx.orm.public.AppRole.create({
+            return tx.orm.identity.AppRole.create({
                 id: newId(),
                 key: definition.key,
                 name: definition.name,
@@ -162,16 +162,16 @@ async function main() {
             });
         });
         if (!role) continue;
-        const permissions = await prisma.orm.public.Permission
+        const permissions = await prisma.orm.identity.Permission
             .where((p) => p.key.in(definition.permissions))
             .all();
         for (const permission of permissions) {
             await prisma.transaction(async (tx) => {
-                const existingAssignment = await tx.orm.public.RolePermission
+                const existingAssignment = await tx.orm.identity.RolePermission
                     .where({ roleId: role.id, permissionId: permission.id })
                     .first();
                 if (!existingAssignment) {
-                    await tx.orm.public.RolePermission.create({
+                    await tx.orm.identity.RolePermission.create({
                         roleId: role.id,
                         permissionId: permission.id
                     });
@@ -181,15 +181,15 @@ async function main() {
     }
 
     if (admin) {
-        const superRole = await prisma.orm.public.AppRole.where({ key: 'SUPER_ADMIN' }).first();
+        const superRole = await prisma.orm.identity.AppRole.where({ key: 'SUPER_ADMIN' }).first();
         if (superRole) {
             await prisma.transaction(async (tx) => {
-                const existingAssignment = await tx.orm.public.EmployeeRoleAssignment
+                const existingAssignment = await tx.orm.identity.EmployeeRoleAssignment
                     .where((a) => a.employeeId.eq(admin.id))
                     .where((a) => a.roleId.eq(superRole.id))
                     .first();
                 if (!existingAssignment) {
-                    await tx.orm.public.EmployeeRoleAssignment.create({
+                    await tx.orm.identity.EmployeeRoleAssignment.create({
                         id: newId(),
                         employeeId: admin.id,
                         roleId: superRole.id
@@ -202,11 +202,11 @@ async function main() {
 
     const seedSetting = async (key: string, value: any) => {
         await prisma.transaction(async (tx) => {
-            const existingSetting = await tx.orm.public.Setting.where({ key }).first();
+            const existingSetting = await tx.orm.system.Setting.where({ key }).first();
             if (!existingSetting) {
-                await tx.orm.public.Setting.create({ key, value, updatedAt: ts() });
+                await tx.orm.system.Setting.create({ key, value, updatedAt: ts() });
             } else if (overwritePublicContent) {
-                await tx.orm.public.Setting.where({ key }).update({ value, updatedAt: ts() });
+                await tx.orm.system.Setting.where({ key }).update({ value, updatedAt: ts() });
             }
         });
     };
@@ -244,9 +244,9 @@ async function main() {
         let idx = 0;
         const upsertAboutSection = async (key: string, sortOrder: number, updatePayload: Record<string, unknown> | null) => {
             await prisma.transaction(async (tx) => {
-                const existingSection = await tx.orm.public.AboutSection.where({ key }).first();
+                const existingSection = await tx.orm.content.AboutSection.where({ key }).first();
                 if (!existingSection) {
-                    await tx.orm.public.AboutSection.create({
+                    await tx.orm.content.AboutSection.create({
                         id: newId(),
                         key,
                         title: titles[key] || key,
@@ -256,7 +256,7 @@ async function main() {
                         updatedAt: ts()
                     });
                 } else if (updatePayload) {
-                    await tx.orm.public.AboutSection.where({ key }).update({ ...updatePayload, updatedAt: ts() });
+                    await tx.orm.content.AboutSection.where({ key }).update({ ...updatePayload, updatedAt: ts() });
                 }
             });
         };
@@ -618,11 +618,11 @@ async function main() {
     };
 
     await prisma.transaction(async (tx) => {
-        const existingBranding = await tx.orm.public.Setting.where({ key: 'site_branding' }).first();
+        const existingBranding = await tx.orm.system.Setting.where({ key: 'site_branding' }).first();
         if (existingBranding) {
-            await tx.orm.public.Setting.where({ key: 'site_branding' }).update({ value: brandingValue, updatedAt: ts() });
+            await tx.orm.system.Setting.where({ key: 'site_branding' }).update({ value: brandingValue, updatedAt: ts() });
         } else {
-            await tx.orm.public.Setting.create({
+            await tx.orm.system.Setting.create({
                 key: 'site_branding',
                 value: brandingValue,
                 updatedAt: ts()
@@ -633,9 +633,9 @@ async function main() {
 
     // UI Copy (Headings, labels, CTAs)
     await prisma.transaction(async (tx) => {
-        const existingUi = await tx.orm.public.Setting.where({ key: 'site_ui' }).first();
+        const existingUi = await tx.orm.system.Setting.where({ key: 'site_ui' }).first();
         if (!existingUi) {
-            await tx.orm.public.Setting.create({
+            await tx.orm.system.Setting.create({
                 key: 'site_ui',
                 value: {
                 home: {
@@ -2106,9 +2106,9 @@ async function main() {
 
     for (const item of services) {
         const category = await prisma.transaction(async (tx) => {
-            const existingCategory = await tx.orm.public.ServiceCategory.where({ slug: item.category.slug }).first();
+            const existingCategory = await tx.orm.content.ServiceCategory.where({ slug: item.category.slug }).first();
             if (existingCategory) {
-                return tx.orm.public.ServiceCategory.where({ slug: item.category.slug }).update({
+                return tx.orm.content.ServiceCategory.where({ slug: item.category.slug }).update({
                     name: item.category.name,
                     description: item.category.description,
                     icon: item.category.icon,
@@ -2117,7 +2117,7 @@ async function main() {
                     updatedAt: ts()
                 });
             }
-            return tx.orm.public.ServiceCategory.create({
+            return tx.orm.content.ServiceCategory.create({
                 id: newId(),
                 name: item.category.name,
                 slug: item.category.slug,
@@ -2131,7 +2131,7 @@ async function main() {
         if (!category) continue;
 
         await prisma.transaction(async (tx) => {
-            const existingService = await tx.orm.public.Service.where({ slug: item.service.slug }).first();
+            const existingService = await tx.orm.content.Service.where({ slug: item.service.slug }).first();
             const serviceData = {
                 title: item.service.title,
                 description: item.service.description,
@@ -2150,9 +2150,9 @@ async function main() {
                 authorId: admin?.id ?? null
             };
             if (existingService) {
-                await tx.orm.public.Service.where({ slug: item.service.slug }).update({ ...serviceData, updatedAt: ts() });
+                await tx.orm.content.Service.where({ slug: item.service.slug }).update({ ...serviceData, updatedAt: ts() });
             } else {
-                await tx.orm.public.Service.create({
+                await tx.orm.content.Service.create({
                     id: newId(),
                     slug: item.service.slug,
                     ...serviceData,
@@ -3171,11 +3171,11 @@ The important thing is continuing to learn and build.
         for (const post of posts) {
             const { category, ...postData } = post;
             const blogCategory = await prisma.transaction(async (tx) => {
-                const existingCategory = await tx.orm.public.BlogCategory.where({ slug: slugify(category) }).first();
+                const existingCategory = await tx.orm.content.BlogCategory.where({ slug: slugify(category) }).first();
                 if (existingCategory) {
-                    return tx.orm.public.BlogCategory.where({ slug: slugify(category) }).update({ name: category });
+                    return tx.orm.content.BlogCategory.where({ slug: slugify(category) }).update({ name: category });
                 }
-                return tx.orm.public.BlogCategory.create({
+                return tx.orm.content.BlogCategory.create({
                     id: newId(),
                     name: category,
                     slug: slugify(category),
@@ -3185,7 +3185,7 @@ The important thing is continuing to learn and build.
             if (!blogCategory) continue;
 
             await prisma.transaction(async (tx) => {
-                const existingPost = await tx.orm.public.BlogPost.where({ slug: post.slug }).first();
+                const existingPost = await tx.orm.content.BlogPost.where({ slug: post.slug }).first();
                 const postPayload = {
                     ...postData,
                     publishedAt: ts(postData.publishedAt),
@@ -3193,9 +3193,9 @@ The important thing is continuing to learn and build.
                     categoryId: blogCategory.id
                 };
                 if (existingPost) {
-                    await tx.orm.public.BlogPost.where({ slug: post.slug }).update({ ...postPayload, updatedAt: ts() });
+                    await tx.orm.content.BlogPost.where({ slug: post.slug }).update({ ...postPayload, updatedAt: ts() });
                 } else {
-                    await tx.orm.public.BlogPost.create({
+                    await tx.orm.content.BlogPost.create({
                         id: newId(),
                         ...postPayload,
                         updatedAt: ts()
@@ -3278,11 +3278,11 @@ The important thing is continuing to learn and build.
     ];
 
     for (const testimonial of testimonials) {
-        const existing = await prisma.orm.public.Testimonial
+        const existing = await prisma.orm.content.Testimonial
             .where({ name: testimonial.name, company: testimonial.company })
             .first();
         if (!existing) {
-            await prisma.orm.public.Testimonial.create({
+            await prisma.orm.content.Testimonial.create({
                 id: newId(),
                 updatedAt: ts(),
                 ...testimonial
@@ -3350,10 +3350,10 @@ The important thing is continuing to learn and build.
     ];
 
     for (const member of staffMembers) {
-        const existing = await prisma.orm.public.Employee.where({ email: member.email }).first();
+        const existing = await prisma.orm.identity.Employee.where({ email: member.email }).first();
         if (!existing) {
             const memberHash = await bcrypt.hash('Welcome123!', 10);
-            await prisma.orm.public.Employee.create({
+            await prisma.orm.identity.Employee.create({
                 id: newId(),
                 updatedAt: ts(),
                 ...member,
@@ -3554,9 +3554,9 @@ The important thing is continuing to learn and build.
 
 
     for (const faq of faqs) {
-        const existing = await prisma.orm.public.Faq.where({ question: faq.question }).first();
+        const existing = await prisma.orm.content.Faq.where({ question: faq.question }).first();
         if (!existing) {
-            await prisma.orm.public.Faq.create({
+            await prisma.orm.content.Faq.create({
                 id: newId(),
                 updatedAt: ts(),
                 ...faq,
@@ -3626,11 +3626,11 @@ The important thing is continuing to learn and build.
 
     for (const product of products) {
         await prisma.transaction(async (tx) => {
-            const existing = await tx.orm.public.Product.where({ slug: product.slug }).first();
+            const existing = await tx.orm.content.Product.where({ slug: product.slug }).first();
             if (existing) {
-                await tx.orm.public.Product.where({ slug: product.slug }).update({ ...product, updatedAt: ts() });
+                await tx.orm.content.Product.where({ slug: product.slug }).update({ ...product, updatedAt: ts() });
             } else {
-                await tx.orm.public.Product.create({
+                await tx.orm.content.Product.create({
                     id: newId(),
                     ...product,
                     updatedAt: ts()
@@ -3682,9 +3682,9 @@ The important thing is continuing to learn and build.
     ];
 
     for (const stat of stats) {
-        const existing = await prisma.orm.public.CompanyStat.where({ label: stat.label }).first();
+        const existing = await prisma.orm.content.CompanyStat.where({ label: stat.label }).first();
         if (!existing) {
-            await prisma.orm.public.CompanyStat.create({
+            await prisma.orm.content.CompanyStat.create({
                 id: newId(),
                 updatedAt: ts(),
                 ...stat
@@ -3878,16 +3878,16 @@ The important thing is continuing to learn and build.
 
     for (const job of jobs) {
         await prisma.transaction(async (tx) => {
-            const existing = await tx.orm.public.JobPosting.where({ slug: job.slug }).first();
+            const existing = await tx.orm.content.JobPosting.where({ slug: job.slug }).first();
             const payload = {
                 ...job,
                 applicationDeadline: ts(job.applicationDeadline),
                 publishedAt: ts(job.publishedAt)
             };
             if (existing) {
-                await tx.orm.public.JobPosting.where({ slug: job.slug }).update({ ...payload, updatedAt: ts() });
+                await tx.orm.content.JobPosting.where({ slug: job.slug }).update({ ...payload, updatedAt: ts() });
             } else {
-                await tx.orm.public.JobPosting.create({
+                await tx.orm.content.JobPosting.create({
                     id: newId(),
                     ...payload,
                     updatedAt: ts()
@@ -4024,11 +4024,11 @@ The important thing is continuing to learn and build.
 
     for (const section of homeSections) {
         await prisma.transaction(async (tx) => {
-            const existing = await tx.orm.public.HomePageSection.where({ sectionId: section.sectionId }).first();
+            const existing = await tx.orm.content.HomePageSection.where({ sectionId: section.sectionId }).first();
             if (existing) {
-                await tx.orm.public.HomePageSection.where({ sectionId: section.sectionId }).update({ ...section, updatedAt: ts() });
+                await tx.orm.content.HomePageSection.where({ sectionId: section.sectionId }).update({ ...section, updatedAt: ts() });
             } else {
-                await tx.orm.public.HomePageSection.create({
+                await tx.orm.content.HomePageSection.create({
                     id: newId(),
                     ...section,
                     updatedAt: ts()

@@ -1,8 +1,9 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
-import type { Db } from '../../../db';
+import type { Db, Tx } from '../../../db';
 import db from '../../../db';
 import { newId, ts } from '../../../prisma/db';
+import { ormModel } from '../../../prisma/modelNamespace';
 import { AuthRequest, requireAuth } from '../../../shared/middleware/auth';
 import { requireAccess } from '../../../shared/middleware/roles';
 import { has as hasPermission, isDenied } from '../../identity/services/effectivePermissions';
@@ -51,6 +52,9 @@ export type ResourceRouterConfig = {
   updateSchema?: z.ZodTypeAny;
   buildCreate: (data: any, req: AuthRequest, now: string) => Record<string, unknown>;
   buildUpdate?: (data: any, existing: any, req: AuthRequest, now: string) => Record<string, unknown>;
+  afterCreate?: (tx: Tx, row: any, data: any, req: AuthRequest) => Promise<void>;
+  afterUpdate?: (tx: Tx, row: any, data: any, req: AuthRequest) => Promise<void>;
+  decorate?: (row: any, prisma: Db) => Promise<any>;
   transition?: TransitionConfig;
   queryFields?: string[];
 };
@@ -98,7 +102,7 @@ async function audit(
 export function createResourceRouter(config: ResourceRouterConfig, prisma: Db = db) {
   const router = Router();
   const fallback = config.fallbackRoles ?? DEFAULT_FALLBACK_ROLES;
-  const facade = () => (prisma.orm.public as any)[config.model];
+  const facade = () => ormModel(prisma, config.model);
   const machine = config.transition?.machine;
 
   router.use(requireAuth);
@@ -116,7 +120,7 @@ export function createResourceRouter(config: ResourceRouterConfig, prisma: Db = 
         .orderBy((row: any) => row.createdAt.desc())
         .limit(200)
         .all();
-      res.json(rows);
+      res.json(config.decorate ? await Promise.all(rows.map((row: any) => config.decorate!(row, prisma))) : rows);
     } catch (err: any) {
       res.status(500).json({ error: 'Server error', detail: err?.message });
     }
@@ -126,7 +130,7 @@ export function createResourceRouter(config: ResourceRouterConfig, prisma: Db = 
     try {
       const row = await facade().where({ id: req.params.id }).first();
       if (!row) return res.status(404).json({ error: `${config.entity} not found` });
-      res.json(row);
+      res.json(config.decorate ? await config.decorate(row, prisma) : row);
     } catch (err: any) {
       res.status(500).json({ error: 'Server error', detail: err?.message });
     }
@@ -137,15 +141,22 @@ export function createResourceRouter(config: ResourceRouterConfig, prisma: Db = 
       const parsed = config.createSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
       const now = ts();
-      const row = await facade().create({
+      const values = {
         ...config.buildCreate(parsed.data, req, now),
         id: newId(),
         createdById: req.user!.sub,
         createdAt: now,
         updatedAt: now,
-      });
+      };
+      const row = config.afterCreate
+        ? await prisma.transaction(async (tx) => {
+          const created = await ormModel(tx as unknown as Db, config.model).create(values);
+          await config.afterCreate!(tx, created, parsed.data, req);
+          return created;
+        })
+        : await facade().create(values);
       await audit(req, config, `${config.entity.toLowerCase()}.create`, row.id);
-      res.status(201).json(row);
+      res.status(201).json(config.decorate ? await config.decorate(row, prisma) : row);
     } catch (err: any) {
       res.status(400).json({ error: err?.message ?? 'Invalid payload' });
     }
@@ -168,9 +179,15 @@ export function createResourceRouter(config: ResourceRouterConfig, prisma: Db = 
       const patch = config.buildUpdate
         ? config.buildUpdate(data, existing, req, now)
         : Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
-      const row = await facade().where({ id: existing.id }).update({ ...patch, updatedAt: now });
+      const row = config.afterUpdate
+        ? await prisma.transaction(async (tx) => {
+          const updated = await ormModel(tx as unknown as Db, config.model).where({ id: existing.id }).update({ ...patch, updatedAt: now });
+          await config.afterUpdate!(tx, updated, data, req);
+          return updated;
+        })
+        : await facade().where({ id: existing.id }).update({ ...patch, updatedAt: now });
       await audit(req, config, `${config.entity.toLowerCase()}.update`, existing.id);
-      res.json(row);
+      res.json(config.decorate ? await config.decorate(row, prisma) : row);
     } catch (err: any) {
       res.status(400).json({ error: err?.message ?? 'Invalid payload' });
     }

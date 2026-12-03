@@ -72,9 +72,9 @@ async function authenticate(protocol: Protocol, host: string, port: number, mail
 }
 
 export async function probeZohoProtocols(prisma: Db, input: { accountId: string; actorId?: string | null }) {
-  const account = await prisma.orm.public.CommunicationAccount.where({ id: input.accountId } as any).first().catch(() => null) as any;
+  const account = await prisma.orm.communications.CommunicationAccount.where({ id: input.accountId } as any).first().catch(() => null) as any;
   if (!account || String(account.provider).toUpperCase() !== 'ZOHO_MAIL') throw new ProviderConfigurationError('Zoho mail account not found');
-  const connection = await prisma.orm.public.ProviderConnection.where({ id: account.connectionId } as any).first().catch(() => null) as any;
+  const connection = await prisma.orm.system.ProviderConnection.where({ id: account.connectionId } as any).first().catch(() => null) as any;
   if (!connection) throw new ProviderConfigurationError('Zoho provider connection not found');
   const scope = String(connection.config?.zohoScope ?? '');
   const result: Record<Protocol, { configured: boolean; reachable: boolean; detail: string }> = {
@@ -99,7 +99,7 @@ export async function probeZohoProtocols(prisma: Db, input: { accountId: string;
       };
     }
   }
-  await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
+  await prisma.orm.system.ProviderConnection.where({ id: connection.id }).update({
     config: { ...(connection.config ?? {}), protocolStatus: { checkedAt: new Date().toISOString(), ...result } } as any,
     updatedAt: ts(),
   } as any);

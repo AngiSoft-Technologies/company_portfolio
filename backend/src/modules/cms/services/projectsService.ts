@@ -18,7 +18,7 @@ const withAuthor = (query: any) => query
  */
 export const projectsService = {
     async create(data: any, user: any) {
-        const p = await prisma.orm.public.Project.create({
+        const p = await prisma.orm.projects.Project.create({
             id: newId(),
             updatedAt: ts(),
             title: data.title,
@@ -40,7 +40,7 @@ export const projectsService = {
         return remapProject(p);
     },
     async list(options: any = {}) {
-        let query: any = prisma.orm.public.Project;
+        let query: any = prisma.orm.projects.Project;
         if (options.where && Object.keys(options.where).length > 0) query = query.where(options.where);
         const rows = await withAuthor(query)
             .orderBy((p: any) => p.createdAt.desc())
@@ -48,7 +48,7 @@ export const projectsService = {
         return rows.map(remapProject);
     },
     async get(identifier: string, options: any = {}) {
-        let query: any = prisma.orm.public.Project;
+        let query: any = prisma.orm.projects.Project;
         if (options.where && Object.keys(options.where).length > 0) query = query.where(options.where);
         query = query.where((p: any) => or(p.id.eq(identifier), p.slug.eq(identifier)));
         const row = await withAuthor(query).first();
@@ -61,12 +61,12 @@ export const projectsService = {
             if (k === 'type') payload._type = v;
             else payload[k] = v;
         }
-        const p = await prisma.orm.public.Project.where({ id }).update(payload);
+        const p = await prisma.orm.projects.Project.where({ id }).update(payload);
         await logAudit({ action: 'update_project', entity: 'Project', entityId: id, actorId: user?.sub || null, actorRole: user?.role || null });
         return p ? remapProject(p) : null;
     },
     async delete(id: string, user: any) {
-        await prisma.orm.public.Project.where({ id }).delete();
+        await prisma.orm.projects.Project.where({ id }).delete();
         await logAudit({ action: 'delete_project', entity: 'Project', entityId: id, actorId: user?.sub || null, actorRole: user?.role || null });
     },
 };

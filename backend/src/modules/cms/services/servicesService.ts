@@ -18,7 +18,7 @@ const withIncludes = (query: any) => query
  */
 export const servicesService = {
     async create(data: any, user: any) {
-        const s = await prisma.orm.public.Service.create({
+        const s = await prisma.orm.content.Service.create({
             id: newId(),
             updatedAt: ts(),
             title: data.title,
@@ -43,7 +43,7 @@ export const servicesService = {
         return remapService(s);
     },
     async list(options: any = {}) {
-        let query: any = prisma.orm.public.Service;
+        let query: any = prisma.orm.content.Service;
         if (options.where && Object.keys(options.where).length > 0) query = query.where(options.where);
         const rows = await withIncludes(query)
             .orderBy((s: any) => s.createdAt.desc())
@@ -53,7 +53,7 @@ export const servicesService = {
     async get(idOrSlug: string, options: any = {}) {
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
         const mergedWhere: any = { ...(options.where || {}), ...(isUuid ? { id: idOrSlug } : { slug: idOrSlug }) };
-        const row = await withIncludes(prisma.orm.public.Service.where(mergedWhere)).first();
+        const row = await withIncludes(prisma.orm.content.Service.where(mergedWhere)).first();
         return row ? remapService(row) : null;
     },
     async update(id: string, data: any, user: any) {
@@ -62,12 +62,12 @@ export const servicesService = {
             if (v === undefined) continue;
             payload[k] = k === 'priceFrom' && v != null ? toMoney(v as number | string) : v;
         }
-        const s = await prisma.orm.public.Service.where({ id }).update(payload);
+        const s = await prisma.orm.content.Service.where({ id }).update(payload);
         await logAudit({ action: 'update_service', entity: 'Service', entityId: id, actorId: user?.sub || null, actorRole: user?.role || null });
         return s ? remapService(s) : null;
     },
     async delete(id: string, user: any) {
-        await prisma.orm.public.Service.where({ id }).delete();
+        await prisma.orm.content.Service.where({ id }).delete();
         await logAudit({ action: 'delete_service', entity: 'Service', entityId: id, actorId: user?.sub || null, actorRole: user?.role || null });
     },
 };

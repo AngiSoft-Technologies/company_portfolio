@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,7 +55,7 @@ const providerEventStore = {
   limit: () => providerEventStore,
   all: async () => rows,
 };
-const db: any = { orm: { public: { ProviderEvent: providerEventStore } } };
+const db: any = { orm: nsOrm({ ProviderEvent: providerEventStore }) };
 
 import webhookInboxRouter, { redactWebhookString, redactWebhookValue, toSafeWebhookEvent } from '../src/shared/routes/webhookInbox';
 

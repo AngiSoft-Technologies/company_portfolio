@@ -94,7 +94,7 @@ router.post('/start', mfaLimiter, async (req, res) => {
   try {
     // Never trust a client-supplied destination at login: a password holder
     // must not be able to redirect the code to an email/phone they control.
-    const enrolled = await prisma.orm.public.MfaMethod.where({
+    const enrolled = await prisma.orm.identity.MfaMethod.where({
       employeeId: employee.id,
       type: method,
       enabled: true,
@@ -117,7 +117,7 @@ router.post('/verify', mfaLimiter, async (req, res) => {
 
   let verified = false;
   if (method === 'TOTP') {
-    const row = await prisma.orm.public.Employee.where({ id: employee.id }).first();
+    const row = await prisma.orm.identity.Employee.where({ id: employee.id }).first();
     verified = !!code && !!row?.twoFactorSecret && employee.twoFactorEnabled && verifyToken(row.twoFactorSecret!, code);
   } else if (method === 'BACKUP') {
     verified = !!code && (await verifyBackupCode(employee, code));
@@ -165,7 +165,7 @@ router.post('/step-up/start', requireAuth, stepUpLimiter, async (req: AuthReques
   const parsed = stepUpStartSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
   const { method } = parsed.data;
-  const employee = await prisma.orm.public.Employee.where({ id: req.user!.sub }).first();
+  const employee = await prisma.orm.identity.Employee.where({ id: req.user!.sub }).first();
   if (!employee) return res.status(404).json({ error: 'Unknown user' });
 
   const factors = await enrolledFactors(employee as any);
@@ -196,7 +196,7 @@ router.post('/step-up/verify', requireAuth, stepUpLimiter, async (req: AuthReque
   const parsed = stepUpVerifySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
   const { method, challengeId, code, assertion } = parsed.data;
-  const employee = await prisma.orm.public.Employee.where({ id: req.user!.sub }).first();
+  const employee = await prisma.orm.identity.Employee.where({ id: req.user!.sub }).first();
   if (!employee) return res.status(404).json({ error: 'Unknown user' });
 
   let verified = false;
@@ -237,7 +237,7 @@ router.post('/setup/totp/start', mfaLimiter, async (req, res) => {
   const employee = await resolveSetupTicket(parsed.data.setupTicket);
   if (!employee) return res.status(401).json({ error: 'Setup session expired. Sign in again.' });
   const secret = generateSecret();
-  await prisma.orm.public.Employee.where({ id: employee.id }).update({ twoFactorSecret: secret });
+  await prisma.orm.identity.Employee.where({ id: employee.id }).update({ twoFactorSecret: secret });
   res.json({ secret, otpauthUrl: generateOtpAuthUrl(secret, employee.email) });
 });
 
@@ -246,7 +246,7 @@ router.post('/setup/totp/confirm', mfaLimiter, async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
   const employee = await resolveSetupTicket(parsed.data.setupTicket);
   if (!employee) return res.status(401).json({ error: 'Setup session expired. Sign in again.' });
-  const row = await prisma.orm.public.Employee.where({ id: employee.id }).first();
+  const row = await prisma.orm.identity.Employee.where({ id: employee.id }).first();
   if (!row?.twoFactorSecret || !verifyToken(row.twoFactorSecret, parsed.data.code)) {
     return res.status(400).json({ error: 'Invalid authenticator code' });
   }
@@ -293,7 +293,7 @@ router.post('/setup/passkey/verify', mfaLimiter, async (req, res) => {
 // ─── Enrollment / management (requires an existing session) ──────────────
 
 router.get('/status', requireAuth, async (req: AuthRequest, res) => {
-  const employee = await prisma.orm.public.Employee.where({ id: req.user!.sub }).first();
+  const employee = await prisma.orm.identity.Employee.where({ id: req.user!.sub }).first();
   if (!employee) return res.status(404).json({ error: 'Unknown user' });
   const factors = await enrolledFactors(employee);
   if (factors.length === 0) {
@@ -311,10 +311,10 @@ router.get('/status', requireAuth, async (req: AuthRequest, res) => {
 });
 
 router.get('/methods', requireAuth, async (req: AuthRequest, res) => {
-  const employee = await prisma.orm.public.Employee.where({ id: req.user!.sub }).first();
+  const employee = await prisma.orm.identity.Employee.where({ id: req.user!.sub }).first();
   if (!employee) return res.status(404).json({ error: 'Unknown user' });
-  const rows = await prisma.orm.public.MfaMethod.where({ employeeId: employee.id }).all();
-  const backupCount = await prisma.orm.public.TwoFactorBackupCode.where({ employeeId: employee.id, used: false }).all();
+  const rows = await prisma.orm.identity.MfaMethod.where({ employeeId: employee.id }).all();
+  const backupCount = await prisma.orm.identity.TwoFactorBackupCode.where({ employeeId: employee.id, used: false }).all();
   res.json({
     enrolled: rows.map((row) => ({ id: row.id, type: row.type, label: row.label, destination: row.destination, lastUsedAt: row.lastUsedAt })),
     legacyTotp: employee.twoFactorEnabled && !rows.some((row) => row.type === 'TOTP'),
@@ -324,17 +324,17 @@ router.get('/methods', requireAuth, async (req: AuthRequest, res) => {
 });
 
 router.post('/totp/start', requireAuth, async (req: AuthRequest, res) => {
-  const employee = await prisma.orm.public.Employee.where({ id: req.user!.sub }).first();
+  const employee = await prisma.orm.identity.Employee.where({ id: req.user!.sub }).first();
   if (!employee) return res.status(404).json({ error: 'Unknown user' });
   const secret = generateSecret();
-  await prisma.orm.public.Employee.where({ id: employee.id }).update({ twoFactorSecret: secret });
+  await prisma.orm.identity.Employee.where({ id: employee.id }).update({ twoFactorSecret: secret });
   res.json({ secret, otpauthUrl: generateOtpAuthUrl(secret, employee.email) });
 });
 
 router.post('/totp/confirm', requireAuth, async (req: AuthRequest, res) => {
   const { code } = req.body as { code?: string };
   if (!code) return res.status(400).json({ error: 'Missing code' });
-  const employee = await prisma.orm.public.Employee.where({ id: req.user!.sub }).first();
+  const employee = await prisma.orm.identity.Employee.where({ id: req.user!.sub }).first();
   if (!employee?.twoFactorSecret) return res.status(400).json({ error: 'Start TOTP enrollment first' });
   if (!verifyToken(employee.twoFactorSecret, code)) return res.status(400).json({ error: 'Invalid code' });
   await upsertMfaMethod(employee, 'TOTP', 'Authenticator app');
@@ -346,7 +346,7 @@ router.post('/totp/confirm', requireAuth, async (req: AuthRequest, res) => {
 router.post('/otp/start', requireAuth, async (req: AuthRequest, res) => {
   const parsed = z.object({ method: z.enum(['EMAIL', 'SMS', 'WHATSAPP']), destination: z.string().optional() }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-  const employee = await prisma.orm.public.Employee.where({ id: req.user!.sub }).first();
+  const employee = await prisma.orm.identity.Employee.where({ id: req.user!.sub }).first();
   if (!employee) return res.status(404).json({ error: 'Unknown user' });
   try {
     const challenge = await createOtpChallenge(employee, parsed.data.method, parsed.data.destination);
@@ -359,9 +359,9 @@ router.post('/otp/start', requireAuth, async (req: AuthRequest, res) => {
 router.post('/otp/confirm', requireAuth, async (req: AuthRequest, res) => {
   const parsed = z.object({ method: z.enum(['EMAIL', 'SMS', 'WHATSAPP']), challengeId: z.string(), code: z.string() }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-  const employee = await prisma.orm.public.Employee.where({ id: req.user!.sub }).first();
+  const employee = await prisma.orm.identity.Employee.where({ id: req.user!.sub }).first();
   if (!employee) return res.status(404).json({ error: 'Unknown user' });
-  const otpChallenge = await prisma.orm.public.MfaChallenge.where({ id: parsed.data.challengeId }).first();
+  const otpChallenge = await prisma.orm.identity.MfaChallenge.where({ id: parsed.data.challengeId }).first();
   if (!otpChallenge || otpChallenge.method !== parsed.data.method || otpChallenge.employeeId !== employee.id) {
     return res.status(400).json({ error: 'Invalid challenge' });
   }
@@ -375,7 +375,7 @@ router.post('/otp/confirm', requireAuth, async (req: AuthRequest, res) => {
 });
 
 router.post('/passkey/options', requireAuth, async (req: AuthRequest, res) => {
-  const employee = await prisma.orm.public.Employee.where({ id: req.user!.sub }).first();
+  const employee = await prisma.orm.identity.Employee.where({ id: req.user!.sub }).first();
   if (!employee) return res.status(404).json({ error: 'Unknown user' });
   const linkPhone = (req.body as { linkPhone?: boolean })?.linkPhone === true;
   res.json(await registrationOptions(employee as any, linkPhone));
@@ -384,7 +384,7 @@ router.post('/passkey/options', requireAuth, async (req: AuthRequest, res) => {
 router.post('/passkey/verify', requireAuth, async (req: AuthRequest, res) => {
   const { challengeId, response: assertion } = req.body as { challengeId?: string; response?: any };
   if (!challengeId || !assertion) return res.status(400).json({ error: 'Missing challenge or response' });
-  const employee = await prisma.orm.public.Employee.where({ id: req.user!.sub }).first();
+  const employee = await prisma.orm.identity.Employee.where({ id: req.user!.sub }).first();
   if (!employee) return res.status(404).json({ error: 'Unknown user' });
   const result = await verifyRegistration(employee, challengeId, assertion);
   if (!result) return res.status(400).json({ error: 'Passkey verification failed' });
@@ -394,14 +394,14 @@ router.post('/passkey/verify', requireAuth, async (req: AuthRequest, res) => {
 });
 
 router.delete('/method/:id', requireAuth, async (req: AuthRequest, res) => {
-  const method = await prisma.orm.public.MfaMethod.where({ id: req.params.id }).first();
+  const method = await prisma.orm.identity.MfaMethod.where({ id: req.params.id }).first();
   if (!method || method.employeeId !== req.user!.sub) return res.status(404).json({ error: 'Method not found' });
-  await prisma.orm.public.MfaMethod.where({ id: method.id }).update({ enabled: false });
+  await prisma.orm.identity.MfaMethod.where({ id: method.id }).update({ enabled: false });
   if (method.type === 'PASSKEY' && method.credentialId) {
-    await prisma.orm.public.WebAuthnCredential.where({ credentialId: method.credentialId }).deleteAndCount();
+    await prisma.orm.identity.WebAuthnCredential.where({ credentialId: method.credentialId }).deleteAndCount();
   }
-  const remaining = await prisma.orm.public.MfaMethod.where({ employeeId: method.employeeId, enabled: true }).all();
-  if (!remaining.length) await prisma.orm.public.Employee.where({ id: method.employeeId }).update({ twoFactorEnabled: false });
+  const remaining = await prisma.orm.identity.MfaMethod.where({ employeeId: method.employeeId, enabled: true }).all();
+  if (!remaining.length) await prisma.orm.identity.Employee.where({ id: method.employeeId }).update({ twoFactorEnabled: false });
   await logAudit({ action: 'mfa_remove', entity: 'MfaMethod', entityId: method.id, actorId: req.user!.sub, meta: { type: method.type } });
   res.json({ ok: true });
 });

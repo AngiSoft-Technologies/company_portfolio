@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest';
 
 /**
@@ -66,7 +67,7 @@ function queryable(model: string) {
 const ormFacade = () => {
     const publics: Record<string, unknown> = {};
     for (const model of Object.keys(store)) publics[model] = queryable(model);
-    return { orm: { public: publics } };
+    return { orm: nsOrm(publics) };
 };
 
 vi.mock('../src/prisma/db', () => ({

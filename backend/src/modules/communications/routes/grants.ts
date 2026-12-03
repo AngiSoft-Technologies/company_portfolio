@@ -28,7 +28,7 @@ export default function communicationsGrantsRouter(prisma: Db) {
 
   router.get('/', requireAccess('communications.grants.manage', ['ADMIN', 'SUPER_ADMIN']), async (req, res) => {
     const accountId = req.query.accountId ? String(req.query.accountId) : undefined;
-    const grants = await prisma.orm.public.CommunicationGrant
+    const grants = await prisma.orm.communications.CommunicationGrant
       .where((g: any) => accountId ? g.accountId.eq(accountId) : g.id.isNotNull())
       .include('employee', (e: any) => e.select('id', 'firstName', 'lastName', 'email', 'role'))
       .include('account', (a: any) => a.select('id', 'name', 'channel', 'provider', 'address'))
@@ -42,13 +42,13 @@ export default function communicationsGrantsRouter(prisma: Db) {
     if (body.expiresAt && tsMs(body.expiresAt) <= Date.now()) {
       return res.status(400).json({ error: 'expiresAt must be in the future' });
     }
-    const existing = await prisma.orm.public.CommunicationGrant.where({ accountId: body.accountId, employeeId: body.employeeId } as any).first().catch(() => null) as any;
+    const existing = await prisma.orm.communications.CommunicationGrant.where({ accountId: body.accountId, employeeId: body.employeeId } as any).first().catch(() => null) as any;
     const expiresAt = body.expiresAt ? ts(body.expiresAt) : null;
     const grant = existing
-      ? await prisma.orm.public.CommunicationGrant.where({ id: existing.id }).update({
+      ? await prisma.orm.communications.CommunicationGrant.where({ id: existing.id }).update({
         scopes: body.scopes as any, expiresAt,
       } as any)
-      : await prisma.orm.public.CommunicationGrant.create({
+      : await prisma.orm.communications.CommunicationGrant.create({
         id: newId(), accountId: body.accountId, employeeId: body.employeeId,
         scopes: body.scopes as any, expiresAt,
         createdById: req.user?.sub ?? null, createdAt: ts(),
@@ -63,7 +63,7 @@ export default function communicationsGrantsRouter(prisma: Db) {
 
   router.patch('/:id', requireAccess('communications.grants.manage', ['ADMIN', 'SUPER_ADMIN']), requireRecentMfa, async (req: AuthRequest, res) => {
     const body = patchSchema.parse(req.body);
-    const existing = await prisma.orm.public.CommunicationGrant.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const existing = await prisma.orm.communications.CommunicationGrant.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!existing) return res.status(404).json({ error: 'Not found' });
     if (grantExpired(existing)) return res.status(400).json({ error: 'Grant has expired; create a new grant' });
     if (body.expiresAt && tsMs(body.expiresAt) <= Date.now()) {
@@ -72,7 +72,7 @@ export default function communicationsGrantsRouter(prisma: Db) {
     const patch: Record<string, unknown> = {};
     if (body.scopes) patch.scopes = body.scopes as any;
     if ('expiresAt' in body) patch.expiresAt = body.expiresAt ? ts(body.expiresAt) : null;
-    const grant = await prisma.orm.public.CommunicationGrant.where({ id: existing.id }).update(patch as any);
+    const grant = await prisma.orm.communications.CommunicationGrant.where({ id: existing.id }).update(patch as any);
     await logAudit({
       actorId: req.user?.sub, actorRole: req.user?.role as any,
       action: 'communications.grant.update', entity: 'CommunicationGrant', entityId: existing.id,
@@ -82,9 +82,9 @@ export default function communicationsGrantsRouter(prisma: Db) {
   });
 
   router.delete('/:id', requireAccess('communications.grants.manage', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
-    const existing = await prisma.orm.public.CommunicationGrant.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const existing = await prisma.orm.communications.CommunicationGrant.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!existing) return res.status(404).json({ error: 'Not found' });
-    await prisma.orm.public.CommunicationGrant.where({ id: existing.id }).delete();
+    await prisma.orm.communications.CommunicationGrant.where({ id: existing.id }).delete();
     await logAudit({
       actorId: req.user?.sub, actorRole: req.user?.role as any,
       action: 'communications.grant.delete', entity: 'CommunicationGrant', entityId: existing.id,

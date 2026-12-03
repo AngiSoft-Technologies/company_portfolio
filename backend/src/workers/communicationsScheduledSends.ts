@@ -1,7 +1,9 @@
 import prisma from '../db';
 import { ts, tsMs } from '../prisma/db';
+import { newId } from '../prisma/db';
 import { createWorker, getQueue } from '../queue';
 import { logAudit } from '../shared/services/audit';
+import { claimOutboxJobs } from '../shared/services/outbox';
 import { sendMail as sendZohoMail } from '../modules/communications/services/zohoMail';
 
 /**
@@ -25,11 +27,11 @@ function parseEnvelope(body: unknown): { scheduledAt?: string; body?: string; ht
 }
 
 export async function processScheduledDraft(draftId: string): Promise<boolean> {
-  const draft = await prisma.orm.public.EmailDraft.where({ id: draftId } as any).first().catch(() => null) as any;
+  const draft = await prisma.orm.communications_zoho.EmailDraft.where({ id: draftId } as any).first().catch(() => null) as any;
   if (!draft || String(draft.status) !== 'SCHEDULED') return false;
   const envelope = parseEnvelope(draft.body);
   if (envelope.scheduledAt && tsMs(envelope.scheduledAt) > Date.now()) return false;
-  const claimed = await prisma.orm.public.EmailDraft
+  const claimed = await prisma.orm.communications_zoho.EmailDraft
     .where({ id: draft.id, status: 'SCHEDULED' } as any).update({ status: 'SENDING', updatedAt: ts() } as any)
     .catch(() => null) as any;
   if (!claimed) return false;
@@ -44,7 +46,7 @@ export async function processScheduledDraft(draftId: string): Promise<boolean> {
       from: envelope.from,
       actorId: draft.createdById,
     });
-    await prisma.orm.public.EmailDraft.where({ id: draft.id }).update({ status: 'SENT', updatedAt: ts() } as any).then(() => undefined, () => undefined);
+    await prisma.orm.communications_zoho.EmailDraft.where({ id: draft.id }).update({ status: 'SENT', updatedAt: ts() } as any).then(() => undefined, () => undefined);
     await logAudit({
       actorId: draft.createdById ?? null, action: 'communications.email.scheduled.send',
       entity: 'EmailDraft', entityId: draft.id,
@@ -52,7 +54,7 @@ export async function processScheduledDraft(draftId: string): Promise<boolean> {
     });
     return true;
   } catch (err) {
-    await prisma.orm.public.EmailDraft.where({ id: draft.id }).update({ status: 'SCHEDULED', updatedAt: ts() } as any).then(() => undefined, () => undefined);
+    await prisma.orm.communications_zoho.EmailDraft.where({ id: draft.id }).update({ status: 'SCHEDULED', updatedAt: ts() } as any).then(() => undefined, () => undefined);
     await logAudit({
       actorId: draft.createdById ?? null, action: 'communications.email.scheduled.failed',
       entity: 'EmailDraft', entityId: draft.id,
@@ -63,7 +65,14 @@ export async function processScheduledDraft(draftId: string): Promise<boolean> {
 }
 
 export async function sweepScheduledCommunicationsSends(): Promise<number> {
-  const drafts = await prisma.orm.public.EmailDraft
+  try {
+    await processOutboxEmailJobs();
+  } catch (err) {
+    // Preserve processing of pre-migration scheduled drafts until the outbox
+    // migration and routine are present on the active database.
+    console.warn('[communications] durable outbox unavailable; using legacy scheduled-draft sweep:', err instanceof Error ? err.message : err);
+  }
+  const drafts = await prisma.orm.communications_zoho.EmailDraft
     .where((d: any) => d.status.eq('SCHEDULED')).limit(100).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
   let sent = 0;
   for (const draft of drafts) {
@@ -76,6 +85,48 @@ export async function sweepScheduledCommunicationsSends(): Promise<number> {
     }
   }
   return sent;
+}
+
+async function processOutboxEmailJobs() {
+  const owner = `communications:${process.env.VERCEL_REGION || 'worker'}:${process.pid}`;
+  const jobs = await claimOutboxJobs(owner, 20);
+  for (const job of jobs) {
+    if (job.jobType !== 'communications.zoho.email.send') {
+      await prisma.orm.system.OutboxJob.where({ id: String(job.id) } as any).update({
+        status: 'DEAD', leaseOwner: null, leaseExpiresAt: null,
+        lastError: `Unsupported communications job type: ${String(job.jobType)}`, updatedAt: ts(),
+      } as any);
+      continue;
+    }
+    const payload = typeof job.payload === 'string' ? JSON.parse(job.payload) : job.payload;
+    const startedAt = ts();
+    try {
+      await processScheduledDraft(String(payload?.draftId || ''));
+      const finishedAt = ts();
+      await prisma.orm.system.OutboxAttempt.create({
+        id: newId(), jobId: String(job.id), attemptNo: Number(job.attempts), outcome: 'SUCCEEDED',
+        response: null, error: null, startedAt, finishedAt,
+      } as any);
+      await prisma.orm.system.OutboxJob.where({ id: String(job.id), leaseOwner: owner } as any).update({
+        status: 'COMPLETED', leaseOwner: null, leaseExpiresAt: null, lastError: null,
+        completedAt: finishedAt, updatedAt: finishedAt,
+      } as any);
+    } catch (error) {
+      const finishedAt = ts();
+      const message = error instanceof Error ? error.message.slice(0, 1000) : 'Scheduled email send failed';
+      const exhausted = Number(job.attempts) >= Number(job.maxAttempts);
+      await prisma.orm.system.OutboxAttempt.create({
+        id: newId(), jobId: String(job.id), attemptNo: Number(job.attempts), outcome: exhausted ? 'DEAD' : 'FAILED',
+        response: null, error: message, startedAt, finishedAt,
+      } as any);
+      await prisma.orm.system.OutboxJob.where({ id: String(job.id), leaseOwner: owner } as any).update({
+        status: exhausted ? 'DEAD' : 'RETRY', leaseOwner: null, leaseExpiresAt: null,
+        lastError: message,
+        availableAt: ts(Date.now() + Math.min(60 * 60_000, 5_000 * (2 ** Math.min(Number(job.attempts) - 1, 10)))),
+        updatedAt: finishedAt,
+      } as any);
+    }
+  }
 }
 
 export function registerCommunicationsScheduledWorker() {

@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/db';
 
@@ -35,7 +36,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock('../src/db', () => ({
-  default: { orm: { public: {} } },
+  default: { orm: nsOrm({}) },
 }));
 
 vi.mock('../src/prisma/db', () => ({
@@ -80,11 +81,9 @@ import { processStkRecoveryOnce, startMpesaStkRecoveryWorker } from '../src/work
 function fakeDb(payment: any = null) {
   const store = payment ? [payment] : [];
   return {
-    orm: {
-      public: {
-        Payment: h.queryable(store),
-      },
-    },
+    orm: nsOrm({
+      Payment: h.queryable(store),
+    }),
   };
 }
 

@@ -1,5 +1,8 @@
 import { Router, raw } from 'express';
+import { createHash } from 'crypto';
 import type { Db } from '../../../db';
+import { newId, ts } from '../../../prisma/db';
+import { toMoney } from '../../billing/utils/money';
 import { recordProviderEvent } from '../../../shared/services/providerEvents';
 import { logAudit } from '../../../shared/services/audit';
 import { normalizeProvider } from '../services/capabilityMatrix';
@@ -59,11 +62,70 @@ export default function financeWebhooksRouter(prisma: Db) {
       payload?.id || payload?.eventId || payload?.resource?.id || payload?.data?.id
       || payload?.Body?.stkCallback?.CheckoutRequestID || '',
     );
+    const eventType = String(payload?.event_type || payload?.event || payload?.type || `${provider.toLowerCase()}.webhook`);
+    const dedupeKey = `${provider}:${externalEventId || createHash('sha256').update(rawBody).digest('hex')}`;
+    // Keep the provider's signed receipt in its owning schema before entering
+    // the asynchronous normalized-ledger processing pipeline.
+    if (provider === 'PAYPAL') {
+      const existing = await prisma.orm.finance_paypal.PayPalWebhookReceipt.where({ dedupeKey } as any).first().catch(() => null);
+      if (!existing) await prisma.orm.finance_paypal.PayPalWebhookReceipt.create({
+        id: newId(), eventId: externalEventId || dedupeKey, eventType,
+        transmissionId: String((req.headers as any)['paypal-transmission-id'] || '') || null,
+        signatureValid, dedupeKey, payload: payload as any, status: 'RECEIVED', attempts: 0,
+        error: null, receivedAt: ts(), processedAt: null,
+      } as any);
+    } else if (provider === 'PAYHERO') {
+      const existing = await prisma.orm.finance_payhero.PayHeroCallback.where({ dedupeKey } as any).first().catch(() => null);
+      if (!existing) await prisma.orm.finance_payhero.PayHeroCallback.create({
+        id: newId(), externalEventId: externalEventId || null, eventType, dedupeKey,
+        signatureValid, payload: payload as any, status: 'RECEIVED', attempts: 0,
+        error: null, receivedAt: ts(), processedAt: null,
+      } as any);
+    } else if (provider === 'MPESA') {
+      const existing = await prisma.orm.finance_daraja.DarajaCallback.where({ dedupeKey } as any).first().catch(() => null);
+      if (!existing) await prisma.orm.finance_daraja.DarajaCallback.create({
+        id: newId(), callbackType: eventType, externalEventId: externalEventId || null,
+        dedupeKey, signatureValid, payload: payload as any, status: 'RECEIVED', attempts: 0,
+        error: null, receivedAt: ts(), processedAt: null,
+      } as any);
+      const stk = payload?.Body?.stkCallback ?? payload?.stkCallback;
+      if (stk?.CheckoutRequestID) {
+        const items = stk?.CallbackMetadata?.Item ?? [];
+        const value = (key: string) => items.find((item: any) => item?.Name === key)?.Value;
+        const checkoutRequestId = String(stk.CheckoutRequestID);
+        const transactionDateRaw = String(value('TransactionDate') || '');
+        const transactionDate = /^\d{14}$/.test(transactionDateRaw)
+          ? ts(`${transactionDateRaw.slice(0,4)}-${transactionDateRaw.slice(4,6)}-${transactionDateRaw.slice(6,8)}T${transactionDateRaw.slice(8,10)}:${transactionDateRaw.slice(10,12)}:${transactionDateRaw.slice(12,14)}+03:00`)
+          : null;
+        const existsStk = await prisma.orm.finance_daraja.DarajaStkCallback.where({ dedupeKey } as any).first().catch(() => null);
+        if (!existsStk) await prisma.orm.finance_daraja.DarajaStkCallback.create({
+          id: newId(), checkoutRequestId,
+          merchantRequestId: String(stk.MerchantRequestID || '') || null,
+          resultCode: String(stk.ResultCode ?? ''), resultDescription: String(stk.ResultDesc || '') || null,
+          receiptNumber: String(value('MpesaReceiptNumber') || '') || null,
+          amount: value('Amount') == null ? null : value('Amount') as any,
+          phoneNumber: String(value('PhoneNumber') || '') || null,
+          transactionDate,
+          dedupeKey, payload: payload as any, receivedAt: ts(), processedAt: null,
+        } as any);
+      } else if (payload?.TransID || payload?.transID || payload?.TransactionID) {
+        const receiptNumber = String(payload.TransID || payload.transID || payload.TransactionID);
+        const existingC2b = await prisma.orm.finance_daraja.DarajaC2BReceipt.where({ receiptNumber } as any).first().catch(() => null);
+        if (!existingC2b) await prisma.orm.finance_daraja.DarajaC2BReceipt.create({
+          id: newId(), receiptNumber, transactionType: String(payload.TransType || '') || null,
+          transactionTime: payload.TransTime ? ts(String(payload.TransTime)) : null,
+          amount: toMoney(Number(payload.TransAmount || 0)), phoneNumber: String(payload.MSISDN || '') || null,
+          accountReference: String(payload.BillRefNumber || '') || null, invoiceNumber: null,
+          organizationShortcode: String(payload.BusinessShortCode || '') || null,
+          rawPayload: payload as any, receivedAt: ts(),
+        } as any);
+      }
+    }
     const event = await recordProviderEvent(prisma, {
       provider,
       domain: 'FINANCE',
       externalEventId: externalEventId || null,
-      eventType: String(payload?.event_type || payload?.event || payload?.type || `${provider.toLowerCase()}.webhook`),
+      eventType,
       signatureValid,
       payload,
       headers: safeWebhookHeaders(req.headers as Record<string, any>) as any,

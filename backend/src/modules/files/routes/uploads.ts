@@ -180,7 +180,7 @@ async function createUploadFile(req: AuthRequest, visibility: 'public' | 'privat
             publicRead: isPublic
         });
 
-        const file = await prisma.orm.public.File.create({
+        const file = await prisma.orm.storage.File.create({
             id: newId(),
             ownerType,
             ownerId: ownerId ?? null,
@@ -203,11 +203,11 @@ async function createUploadFile(req: AuthRequest, visibility: 'public' | 'privat
         });
 
         const url = isPublic ? (process.env.S3_PUBLIC_BASE_URL ? toPublicUrl(key) : rawProxyUrl(file.id)) : privateDownloadUrl(file.id);
-        return prisma.orm.public.File.where({ id: file.id }).update({ url });
+        return prisma.orm.storage.File.where({ id: file.id }).update({ url });
     }
 
     const url = isPublic ? publicUploadUrl(req.file.path) : '';
-    const file = await prisma.orm.public.File.create({
+    const file = await prisma.orm.storage.File.create({
         id: newId(),
         ownerType,
         ownerId: ownerId ?? null,
@@ -228,7 +228,7 @@ async function createUploadFile(req: AuthRequest, visibility: 'public' | 'privat
     });
 
     if (!isPublic) {
-        return prisma.orm.public.File.where({ id: file.id }).update({ url: privateDownloadUrl(file.id) });
+        return prisma.orm.storage.File.where({ id: file.id }).update({ url: privateDownloadUrl(file.id) });
     }
 
     return file;
@@ -259,12 +259,12 @@ async function canAttachToOwner(req: AuthRequest, ownerType: typeof ownerTypes[n
     }
 
     if (ownerType === 'booking') {
-        const booking = await prisma.orm.public.Booking.where({ id: ownerId }).first();
+        const booking = await prisma.orm.bookings.Booking.where({ id: ownerId }).first();
         return booking?.assignedToId === req.user?.sub;
     }
 
     if (ownerType === 'client_project') {
-        const project = await prisma.orm.public.ClientProject
+        const project = await prisma.orm.projects.ClientProject
             .where({ id: ownerId })
             .include('booking')
             .first();
@@ -272,7 +272,7 @@ async function canAttachToOwner(req: AuthRequest, ownerType: typeof ownerTypes[n
     }
 
     if (ownerType === 'project_deliverable') {
-        const deliverable = await prisma.orm.public.ProjectDeliverable
+        const deliverable = await prisma.orm.projects.ProjectDeliverable
             .where({ id: ownerId })
             .include('project', (p) => p.include('booking'))
             .first();
@@ -280,7 +280,7 @@ async function canAttachToOwner(req: AuthRequest, ownerType: typeof ownerTypes[n
     }
 
     if (ownerType === 'project_comment') {
-        const comment = await prisma.orm.public.ProjectComment
+        const comment = await prisma.orm.projects.ProjectComment
             .where({ id: ownerId })
             .include('project', (p) => p.include('booking'))
             .first();
@@ -309,8 +309,8 @@ router.get('/', async (_req, res) => {
     try {
         const ownerType = typeof _req.query.ownerType === 'string' ? _req.query.ownerType : undefined;
         const files = await (ownerType
-            ? prisma.orm.public.File.where({ ownerType })
-            : prisma.orm.public.File)
+            ? prisma.orm.storage.File.where({ ownerType })
+            : prisma.orm.storage.File)
             .orderBy((f) => f.createdAt.desc())
             .all();
         res.json(files.filter(isPublicFile));
@@ -321,7 +321,7 @@ router.get('/', async (_req, res) => {
 
 router.get('/:id', async (req, res) => {
     try {
-        const file = await prisma.orm.public.File.where({ id: req.params.id }).first();
+        const file = await prisma.orm.storage.File.where({ id: req.params.id }).first();
         if (!file || !isPublicFile(file)) return res.status(404).json({ error: 'File not found' });
         res.json(file);
     } catch (err: any) {
@@ -363,7 +363,7 @@ router.post('/confirm', requireAuth, async (req: AuthRequest, res) => {
 
     try {
         const url = toPublicUrl(key);
-        const file = await prisma.orm.public.File.create({
+        const file = await prisma.orm.storage.File.create({
             id: newId(),
             ownerType,
             ownerId: ownerId ?? null,
@@ -436,7 +436,7 @@ router.post('/local/document', requireAuth, (req: AuthRequest, res: Response, ne
 
 /** Public read-proxy for S3-stored public files when S3_PUBLIC_BASE_URL is not set. */
 router.get('/files/:fileId/raw', async (req, res) => {
-    const file = await prisma.orm.public.File.where({ id: req.params.fileId }).first();
+    const file = await prisma.orm.storage.File.where({ id: req.params.fileId }).first();
     if (!file || !isPublicFile(file)) return res.status(404).json({ error: 'File not found' });
 
     const metadata = (file.metadata || {}) as { storage?: string; key?: string };
@@ -461,7 +461,7 @@ router.get('/files/:fileId/raw', async (req, res) => {
 });
 
 router.get('/files/:fileId/download', requireAuth, async (req: AuthRequest, res) => {
-    const file = await prisma.orm.public.File.where({ id: req.params.fileId }).first();
+    const file = await prisma.orm.storage.File.where({ id: req.params.fileId }).first();
     if (!file) return res.status(404).json({ error: 'File not found' });
     if (!await canDownloadFile(req, file)) return res.status(403).json({ error: 'Not allowed to download this file' });
 

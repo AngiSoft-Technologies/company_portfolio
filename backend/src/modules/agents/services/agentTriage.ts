@@ -1,5 +1,6 @@
 import type { Db } from '../../../db';
 import { tsMs } from '../../../prisma/db';
+import { ormModel } from '../../../prisma/modelNamespace';
 import { alreadyContacted } from './agentOutreach';
 import { runAgent } from './agentRunner';
 
@@ -24,7 +25,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 async function latest(prisma: Db, model: string, limit: number, orderField = 'createdAt'): Promise<any[]> {
     try {
-        const q: any = (prisma.orm.public as any)[model];
+        const q: any = ormModel(prisma, model);
         if (!q) return [];
         return (await q.orderBy((r: any) => r[orderField].desc()).limit(limit).all()) ?? [];
     } catch {
@@ -119,7 +120,7 @@ export const TRIAGE_DETECTORS: Record<string, Detector> = {
         ));
         let reviewed: any[] = [];
         try {
-            reviewed = (await prisma.orm.public.AuditLog
+            reviewed = (await prisma.orm.security.AuditLog
                 .where({ action: 'agent.relationship_review' })
                 .limit(500)
                 .all()) ?? [];
@@ -151,7 +152,7 @@ export interface TriageOutcome {
 export async function triageOnce(prisma: Db, fireEvents = true): Promise<TriageOutcome[]> {
     let agents: any[] = [];
     try {
-        agents = (await prisma.orm.public.Agent.where({ status: 'active' }).all()) ?? [];
+        agents = (await prisma.orm.system.Agent.where({ status: 'active' }).all()) ?? [];
     } catch (err: any) {
         console.warn('[agents] triage roster query failed:', err?.message || err);
         return [];

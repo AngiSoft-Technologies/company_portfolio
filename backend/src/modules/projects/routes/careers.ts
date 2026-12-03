@@ -57,7 +57,7 @@ export default function careersRouter(prisma: Db = db) {
   // Public: only open roles. The frontend derives `isOpen` from `status`
   // plus `applicationDeadline`, so we just filter on status here.
   router.get('/', async (_req, res) => {
-    const jobs = await prisma.orm.public.JobPosting
+    const jobs = await prisma.orm.content.JobPosting
       .where({ status: 'OPEN' })
       .orderBy([
         (j: any) => j.featured.desc(),
@@ -69,7 +69,7 @@ export default function careersRouter(prisma: Db = db) {
   });
 
   router.get('/admin', requireAuth, requireAccess('careers.view', ['ADMIN', 'HR', 'MANAGER']), async (_req: AuthRequest, res) => {
-    const jobs = await prisma.orm.public.JobPosting
+    const jobs = await prisma.orm.content.JobPosting
       .orderBy([
         (j: any) => j.featured.desc(),
         (j: any) => j.publishedAt.desc(),
@@ -80,7 +80,7 @@ export default function careersRouter(prisma: Db = db) {
   });
 
   router.get('/:slug', async (req, res) => {
-    const job = await prisma.orm.public.JobPosting.where({ slug: req.params.slug }).first();
+    const job = await prisma.orm.content.JobPosting.where({ slug: req.params.slug }).first();
     if (!job || job.status !== 'OPEN') return res.status(404).json({ error: 'Job not found' });
     res.json(remapJob(job));
   });
@@ -89,7 +89,7 @@ export default function careersRouter(prisma: Db = db) {
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
     const data = parsed.data;
-    const job = await prisma.orm.public.JobPosting.create({
+    const job = await prisma.orm.content.JobPosting.create({
       id: newId(),
       updatedAt: ts(),
       title: data.title,
@@ -133,12 +133,12 @@ export default function careersRouter(prisma: Db = db) {
       else payload[k] = v;
     }
     if (data.title) payload.slug = slugify(data.title);
-    const job = await prisma.orm.public.JobPosting.where({ id: req.params.id }).update(payload);
+    const job = await prisma.orm.content.JobPosting.where({ id: req.params.id }).update(payload);
     res.json(job ? remapJob(job) : null);
   });
 
   router.delete('/:id', requireAuth, requireAccess('careers.delete', ['ADMIN', 'HR']), async (req: AuthRequest, res) => {
-    await prisma.orm.public.JobPosting.where({ id: req.params.id }).delete();
+    await prisma.orm.content.JobPosting.where({ id: req.params.id }).delete();
     res.json({ ok: true });
   });
 

@@ -8,7 +8,7 @@ export const COMMUNICATIONS_MAIL_SYNC_QUEUE = 'communications-mail-sync';
 const DEFAULT_INTERVAL_MS = 15 * 60 * 1000;
 
 export async function syncAllCommunicationsMailboxes(): Promise<number> {
-  const connections = await prisma.orm.public.ProviderConnection
+  const connections = await prisma.orm.system.ProviderConnection
     .where({ domain: 'COMMUNICATIONS', provider: 'ZOHO_MAIL' } as any)
     .all().then((rows: any[]) => rows, () => [] as any[]) as any[];
   let synced = 0;

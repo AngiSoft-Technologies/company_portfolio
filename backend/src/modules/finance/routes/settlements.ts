@@ -40,7 +40,7 @@ export default function financeSettlementsRouter(prisma: Db) {
     if (req.query.provider) filters.provider = normalizeProvider(req.query.provider);
     if (req.query.status) filters.status = String(req.query.status).toUpperCase();
     if (req.query.financeAccountId) filters.financeAccountId = String(req.query.financeAccountId);
-    const settlements = await allRows(prisma.orm.public.Settlement.where(filters as any).orderBy((s: any) => s.createdAt.desc()).limit(200).all());
+    const settlements = await allRows(prisma.orm.finance.Settlement.where(filters as any).orderBy((s: any) => s.createdAt.desc()).limit(200).all());
     return res.json({ settlements });
   }));
 
@@ -68,13 +68,13 @@ export default function financeSettlementsRouter(prisma: Db) {
       const net = numberField(row.net ?? Math.max(fromMoney(toMoney(gross)) - fromMoney(toMoney(fees)), 0));
       const externalRef = String(row.id || row.settlementId || row.batchId || body.externalRef || '');
       const existing = externalRef
-        ? await prisma.orm.public.Settlement.where({ provider: selection.provider, externalRef } as any).first().catch(() => null)
+        ? await prisma.orm.finance.Settlement.where({ provider: selection.provider, externalRef } as any).first().catch(() => null)
         : null;
       if (existing) {
         created.push(existing);
         continue;
       }
-      const settlement = await prisma.orm.public.Settlement.create({
+      const settlement = await prisma.orm.finance.Settlement.create({
         id: newId(),
         provider: selection.provider,
         financeAccountId: body.financeAccountId ?? null,

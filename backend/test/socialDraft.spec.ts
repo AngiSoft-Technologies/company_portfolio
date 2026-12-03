@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -79,9 +80,8 @@ function makeDb(options: DbOptions = {}) {
   )) ?? null;
 
   const db = {
-    orm: {
-      public: {
-        ContactIdentity: { where: () => ({ first: async () => null }), create: async (row: any) => row },
+    orm: nsOrm({
+      ContactIdentity: { where: () => ({ first: async () => null }), create: async (row: any) => row },
         Contact: { where: () => ({ first: async () => null }), create: async (row: any) => row },
         Conversation: {
           where: (pred: any) => ({
@@ -118,8 +118,7 @@ function makeDb(options: DbOptions = {}) {
         },
         Lead: { where: () => ({ first: async () => null }) },
         SupportTicket: { where: () => ({ first: async () => null }) },
-      },
-    },
+    }),
   };
 
   if (options.body) {

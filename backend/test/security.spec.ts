@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 
 /**
@@ -95,7 +96,7 @@ function queryable(model: string) {
 const ormFacade = () => {
     const publics: Record<string, unknown> = {};
     for (const model of MODELS) publics[model] = queryable(model);
-    return { orm: { public: publics } };
+    return { orm: nsOrm(publics) };
 };
 
 // `src/prisma/db.ts` resolves the connection URL at import time, which would

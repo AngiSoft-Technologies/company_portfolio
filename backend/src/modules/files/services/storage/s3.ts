@@ -52,6 +52,10 @@ function bucketName() {
     return env('S3_BUCKET') || env('BUCKET_NAME');
 }
 
+function privateBucketName() {
+    return env('S3_PRIVATE_BUCKET');
+}
+
 /** Normalized 'prefix/' (or '' when unset) applied to every object key. */
 function keyPrefix() {
     const raw = env('S3_KEY_PREFIX').replace(/^\/+|\/+$/g, '');
@@ -219,4 +223,46 @@ export async function deleteObject(key: string) {
     const { DeleteObjectCommand } = await import('@aws-sdk/client-s3');
     await client().send(new DeleteObjectCommand({ Bucket: getBucket(), Key: toObjectKey(key) }));
     return key;
+}
+
+/** Confidential records use a separately configured bucket and never receive a public ACL. */
+export async function uploadPrivateObject(opts: { key: string; body: Buffer | Uint8Array | string; contentType: string }) {
+    const bucket = privateBucketName();
+    if (!bucket || !endpointUrl() || !accessKeyId() || !secretAccessKey()) {
+        throw new Error('Private object storage is not configured (S3_PRIVATE_BUCKET and S3 credentials are required)');
+    }
+    if (!/^private\/[A-Za-z0-9][A-Za-z0-9._/-]{0,400}$/.test(opts.key) || opts.key.split('/').some((part) => part === '.' || part === '..')) {
+        throw new Error('Invalid private object key');
+    }
+    const cmd = new PutObjectCommand({ Bucket: bucket, Key: toObjectKey(opts.key), Body: opts.body, ContentType: opts.contentType, ServerSideEncryption: 'AES256' });
+    await client().send(cmd);
+    return { bucket, key: opts.key };
+}
+
+export async function deletePrivateObject(key: string) {
+    const bucket = privateBucketName();
+    if (!bucket || !endpointUrl() || !accessKeyId() || !secretAccessKey()) {
+        throw new Error('Private object storage is not configured');
+    }
+    if (!/^private\/[A-Za-z0-9][A-Za-z0-9._/-]{0,400}$/.test(key) || key.split('/').some((part) => part === '.' || part === '..')) {
+        throw new Error('Invalid private object key');
+    }
+    const { DeleteObjectCommand } = await import('@aws-sdk/client-s3');
+    await client().send(new DeleteObjectCommand({ Bucket: bucket, Key: toObjectKey(key) }));
+    return key;
+}
+
+export async function getPrivateObjectUrl(key: string, filename = 'document', expiresSeconds = 300) {
+    const bucket = privateBucketName();
+    if (!bucket || !endpointUrl() || !accessKeyId() || !secretAccessKey()) {
+        throw new Error('Private object storage is not configured');
+    }
+    if (!/^private\/[A-Za-z0-9][A-Za-z0-9._/-]{0,400}$/.test(key) || key.split('/').some((part) => part === '.' || part === '..')) {
+        throw new Error('Invalid private object key');
+    }
+    const cmd = new GetObjectCommand({
+        Bucket: bucket, Key: toObjectKey(key),
+        ResponseContentDisposition: `attachment; filename="${encodeURIComponent(filename)}"`,
+    });
+    return getSignedUrl(client(), cmd, { expiresIn: Math.min(Math.max(expiresSeconds, 30), 900) });
 }

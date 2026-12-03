@@ -3,6 +3,7 @@ dotenv.config();
 import prisma, { type Db } from '../src/db';
 import { newId } from '../src/prisma/db';
 import { ensureEmployeeEmail, normalizeEmail } from '../src/modules/identity/services/employeeEmail';
+import contract from '../src/prisma/contract.json';
 
 /**
  * Explicit allowlist of `Employee.id` foreign keys that must move from the
@@ -33,6 +34,13 @@ export const REASSIGNMENTS: ReadonlyArray<readonly [table: string, column: strin
   ['FinanceAccount', 'createdById'],
   ['CommunicationGrant', 'employeeId'],
 ];
+
+const MODEL_NAMESPACE: Record<string, string> = Object.fromEntries(
+  REASSIGNMENTS.map(([table]) => [
+    table,
+    (contract as any).roots?.[table]?.namespace ?? '',
+  ]),
+);
 
 const DEFAULT_SOURCE_EMAIL = 'admin@angisoft.co.ke';
 const DEFAULT_TARGET_EMAIL = 'sangera@angisoft.co.ke';
@@ -115,8 +123,8 @@ export async function consolidateAdminAccounts(
   }
 
   const [source, target] = await Promise.all([
-    db.orm.public.Employee.where({ email: sourceEmail } as any).first(),
-    db.orm.public.Employee.where({ email: targetEmail } as any).first(),
+    db.orm.identity.Employee.where({ email: sourceEmail } as any).first(),
+    db.orm.identity.Employee.where({ email: targetEmail } as any).first(),
   ]);
 
   if (!source || !target || source.id === target.id) {
@@ -152,12 +160,13 @@ export async function consolidateAdminAccounts(
 
   const auditLogId = newId();
   await db.transaction(async (tx) => {
-    const tables = tx.orm.public as unknown as Record<string, any>;
     for (const { table, column } of plan) {
-      await tables[table].where({ [column]: source.id }).updateAll({ [column]: target.id });
+      const model = (tx.orm as any)[MODEL_NAMESPACE[table]]?.[table];
+      if (!model) throw new Error(`Unknown model namespace for ${table}`);
+      await model.where({ [column]: source.id }).updateAll({ [column]: target.id });
     }
 
-    await tables.AuditLog.create({
+    await tx.orm.security.AuditLog.create({
       id: auditLogId,
       actorId: target.id,
       actorRole: (target.role as any) ?? null,
@@ -172,11 +181,11 @@ export async function consolidateAdminAccounts(
     });
 
     try {
-      await tables.Employee.where({ id: source.id }).delete();
+      await tx.orm.identity.Employee.where({ id: source.id }).delete();
     } catch {
       // A residual FK outside the allowlist must not abort an otherwise
       // complete reassignment; retire the row instead of deleting it.
-      await tables.Employee.where({ id: source.id }).update({
+      await tx.orm.identity.Employee.where({ id: source.id }).update({
         isActive: false,
         role: 'STAFF',
         email: `legacy+${source.id}@invalid.local`,

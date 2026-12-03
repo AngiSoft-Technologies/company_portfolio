@@ -33,15 +33,15 @@ export default function financeDisputesRouter(prisma: Db) {
     if (req.query.provider) filters.provider = normalizeProvider(req.query.provider);
     if (req.query.status) filters.status = String(req.query.status).toUpperCase();
     if (req.query.paymentId) filters.paymentId = String(req.query.paymentId);
-    const disputes = await allRows(prisma.orm.public.Dispute.where(filters as any).orderBy((d: any) => d.createdAt.desc()).limit(200).all());
+    const disputes = await allRows(prisma.orm.finance.Dispute.where(filters as any).orderBy((d: any) => d.createdAt.desc()).limit(200).all());
     return res.json({ disputes });
   }));
 
   router.patch(['/disputes/:id', '/:id'], requireAccess('finance.disputes.manage', MANAGE_ROLES), route(async (req: AuthRequest, res) => {
     const body = disputeSchema.partial().parse(req.body);
-    const existing = await prisma.orm.public.Dispute.where({ id: req.params.id } as any).first();
+    const existing = await prisma.orm.finance.Dispute.where({ id: req.params.id } as any).first();
     if (!existing) return res.status(404).json({ error: 'Dispute not found' });
-    const dispute = await prisma.orm.public.Dispute.where({ id: existing.id }).update({
+    const dispute = await prisma.orm.finance.Dispute.where({ id: existing.id }).update({
       ...('status' in body ? { status: body.status } : {}),
       ...('reason' in body ? { reason: body.reason ?? null } : {}),
       ...('amount' in body ? { amount: toMoney(body.amount ?? 0) } : {}),
@@ -62,7 +62,7 @@ export default function financeDisputesRouter(prisma: Db) {
   router.post(['/', '/disputes'], requireAccess('finance.disputes.manage', MANAGE_ROLES), route(async (req: AuthRequest, res) => {
     const body = disputeSchema.parse(req.body);
     const provider = normalizeProvider(body.provider || 'PAYPAL');
-    const dispute = await prisma.orm.public.Dispute.create({
+    const dispute = await prisma.orm.finance.Dispute.create({
       id: newId(),
       paymentId: body.paymentId ?? null,
       provider,

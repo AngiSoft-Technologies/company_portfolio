@@ -236,12 +236,12 @@ function message(partial: Omit<BoardroomMessage, 'id' | 'createdAt'>): Boardroom
 }
 
 export async function recentReports(prisma: Db): Promise<AgentReportContext[]> {
-  const runs = (await prisma.orm.public.AgentRun
+  const runs = (await prisma.orm.system.AgentRun
     .orderBy((r: any) => r.startedAt.desc())
     .limit(MAX_CONTEXT_RUNS)
     .all()) as any[];
   const [agents, live] = await Promise.all([
-    prisma.orm.public.Agent.all().then((rows) => rows as any[]),
+    prisma.orm.system.Agent.all().then((rows) => rows as any[]),
     getAgentRuntimeStatus().catch(() => null) as Promise<any[] | null>,
   ]);
   const byKey = new Map(agents.map((a) => [a.key, a]));
@@ -388,7 +388,7 @@ async function syncBoardroomActions(prisma: Db, sessionId: string, actorId: stri
   try {
     const items = actions.map((a) => String(a).trim()).filter(Boolean).slice(0, MAX_ACTIONS_PER_FINALIZE);
     if (!items.length) return 0;
-    const pending = (await prisma.orm.public.ApprovalRequest
+    const pending = (await prisma.orm.system.ApprovalRequest
       .where({ entityType: 'boardroom_action', status: 'pending' })
       .limit(500)
       .all()) as any[];
@@ -400,7 +400,7 @@ async function syncBoardroomActions(prisma: Db, sessionId: string, actorId: stri
       if (queued.has(entityId) || seen.has(entityId)) continue;
       seen.add(entityId);
       try {
-        await prisma.orm.public.ApprovalRequest.create({
+        await prisma.orm.system.ApprovalRequest.create({
           id: newId(),
           entityType: 'boardroom_action',
           entityId,
@@ -433,7 +433,7 @@ async function syncBoardroomActions(prisma: Db, sessionId: string, actorId: stri
 
 async function getRun(prisma: Db, id: string): Promise<any | null> {
   if (!/^[A-Za-z0-9_-]{6,100}$/.test(id)) return null;
-  return prisma.orm.public.AgentRun.where({ id, agentKey: BOARDROOM_AGENT_KEY }).first() as Promise<any | null>;
+  return prisma.orm.system.AgentRun.where({ id, agentKey: BOARDROOM_AGENT_KEY }).first() as Promise<any | null>;
 }
 
 function publicSession(run: any) {
@@ -451,7 +451,7 @@ function publicSession(run: any) {
 }
 
 export async function listSessions(prisma: Db): Promise<any[]> {
-  const runs = (await prisma.orm.public.AgentRun
+  const runs = (await prisma.orm.system.AgentRun
     .where({ agentKey: BOARDROOM_AGENT_KEY })
     .orderBy((r: any) => r.startedAt.desc())
     .limit(50)
@@ -461,7 +461,7 @@ export async function listSessions(prisma: Db): Promise<any[]> {
 
 export async function createSession(prisma: Db, actorId: string): Promise<any> {
   await ensureAgentsSeeded(prisma);
-  const coordinator = await prisma.orm.public.Agent.where({ key: 'coordinator' }).first() as any;
+  const coordinator = await prisma.orm.system.Agent.where({ key: 'coordinator' }).first() as any;
   const reports = await recentReports(prisma);
 
   const messages: BoardroomMessage[] = [
@@ -499,7 +499,7 @@ export async function createSession(prisma: Db, actorId: string): Promise<any> {
     repliesGenerated: 0,
   };
 
-  const run = await prisma.orm.public.AgentRun.create({
+  const run = await prisma.orm.system.AgentRun.create({
     id: newId(),
     agentId: coordinator?.id ?? 'boardroom',
     agentKey: BOARDROOM_AGENT_KEY,
@@ -566,7 +566,7 @@ export async function postMessage(prisma: Db, sessionId: string, actorId: string
   output.metrics.repliesGenerated += repliesGenerated;
   output.metrics.messages = output.messages.length;
   output.summary = `Boardroom: ${content.slice(0, 160)}`;
-  const saved = await prisma.orm.public.AgentRun.where({ id: run.id }).update({
+  const saved = await prisma.orm.system.AgentRun.where({ id: run.id }).update({
     status: 'success',
     summary: output.summary,
     output: output as any,
@@ -620,7 +620,7 @@ export async function finalizeSession(prisma: Db, sessionId: string, actorId: st
     content: output.summary,
   }));
 
-  const saved = await prisma.orm.public.AgentRun.where({ id: run.id }).update({
+  const saved = await prisma.orm.system.AgentRun.where({ id: run.id }).update({
     status: 'success',
     summary: output.summary,
     output: output as any,

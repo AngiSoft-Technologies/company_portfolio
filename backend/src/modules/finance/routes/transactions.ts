@@ -46,7 +46,7 @@ export default function financeTransactionsRouter(prisma: Db) {
   router.use(requireAuth);
 
   router.get(['/transactions/export', '/export'], requireAccess('finance.transactions.export', EXPORT_ROLES), route(async (req: AuthRequest, res) => {
-    const rows = filterRows(await allRows(prisma.orm.public.FinanceTransaction.orderBy((t: any) => t.occurredAt.desc()).all()), req.query);
+    const rows = filterRows(await allRows(prisma.orm.finance.FinanceTransaction.orderBy((t: any) => t.occurredAt.desc()).all()), req.query);
     await logAudit({
       ...actor(req), action: 'finance.transactions.export', entity: 'FinanceTransaction',
       meta: { count: rows.length, filters: { ...req.query } },
@@ -57,7 +57,7 @@ export default function financeTransactionsRouter(prisma: Db) {
   }));
 
   router.get(['/transactions', '/'], requireAccess('finance.transactions.view', VIEW_ROLES), route(async (req: AuthRequest, res) => {
-    const rows = filterRows(await allRows(prisma.orm.public.FinanceTransaction.orderBy((t: any) => t.occurredAt.desc()).all()), req.query);
+    const rows = filterRows(await allRows(prisma.orm.finance.FinanceTransaction.orderBy((t: any) => t.occurredAt.desc()).all()), req.query);
     const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 500);
     const offset = Math.max(Number(req.query.offset) || 0, 0);
     let defaultRail: Record<string, unknown> | null = null;

@@ -36,7 +36,7 @@ export default function solutionsRouter(prisma: Db = db) {
     // Public: active solutions only, ordered.
     router.get('/', async (_req, res) => {
         try {
-            const items = await prisma.orm.public.Solution
+            const items = await prisma.orm.content.Solution
                 .where({ active: true })
                 .orderBy([(s: any) => s.sortOrder.asc(), (s: any) => s.name.asc()])
                 .all();
@@ -49,7 +49,7 @@ export default function solutionsRouter(prisma: Db = db) {
     // Admin: all solutions.
     router.get('/admin', requireAuth, requireAccess('solutions.view', ['ADMIN']), async (_req: AuthRequest, res) => {
         try {
-            const items = await prisma.orm.public.Solution
+            const items = await prisma.orm.content.Solution
                 .orderBy([(s: any) => s.sortOrder.asc(), (s: any) => s.createdAt.desc()])
                 .all();
             res.json(items);
@@ -63,7 +63,7 @@ export default function solutionsRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
         const data = parsed.data;
         try {
-            const item = await prisma.orm.public.Solution.create({
+            const item = await prisma.orm.content.Solution.create({
                 id: newId(),
                 updatedAt: ts(),
                 name: data.name,
@@ -91,7 +91,7 @@ export default function solutionsRouter(prisma: Db = db) {
             if (data.icon !== undefined) payload.icon = data.icon;
             if (data.sortOrder !== undefined) payload.sortOrder = data.sortOrder;
             if (data.active !== undefined) payload.active = data.active;
-            const item = await prisma.orm.public.Solution.where({ id: req.params.id }).update(payload);
+            const item = await prisma.orm.content.Solution.where({ id: req.params.id }).update(payload);
             res.json(item);
         } catch (err: any) {
             res.status(500).json({ error: 'Server error' });
@@ -100,7 +100,7 @@ export default function solutionsRouter(prisma: Db = db) {
 
     router.delete('/admin/:id', requireAuth, requireAccess('solutions.delete', ['ADMIN']), async (req: AuthRequest, res) => {
         try {
-            await prisma.orm.public.Solution.where({ id: req.params.id }).delete();
+            await prisma.orm.content.Solution.where({ id: req.params.id }).delete();
             res.status(204).end();
         } catch (err: any) {
             res.status(500).json({ error: 'Server error' });

@@ -9,7 +9,7 @@ export const COMMUNICATIONS_TOKEN_REFRESH_QUEUE = 'communications-token-refresh'
 const DEFAULT_INTERVAL_MS = 50 * 60 * 1000;
 
 export async function refreshCommunicationsTokens(): Promise<number> {
-  const connections = await prisma.orm.public.ProviderConnection
+  const connections = await prisma.orm.system.ProviderConnection
     .where({ domain: 'COMMUNICATIONS' } as any).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
   let refreshed = 0;
   for (const connection of connections) {
@@ -20,7 +20,7 @@ export async function refreshCommunicationsTokens(): Promise<number> {
       refreshed += 1;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'token refresh failed';
-      await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
+      await prisma.orm.system.ProviderConnection.where({ id: connection.id }).update({
         status: 'DEGRADED', lastError: message.slice(0, 300), updatedAt: ts(),
       } as any).then(() => undefined, () => undefined);
       console.warn(`[communications] token refresh failed for ${connection.id}:`, message);

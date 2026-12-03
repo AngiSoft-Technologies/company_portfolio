@@ -129,28 +129,28 @@ export default function contactEnquiriesRouter(prisma: Db = db) {
             let bookingId: string | undefined;
 
             if (!serviceId && data.serviceSlug) {
-                const svc = await prisma.orm.public.Service
+                const svc = await prisma.orm.content.Service
                     .where({ slug: data.serviceSlug })
                     .select('id')
                     .first();
                 serviceId = svc?.id;
             }
             if (!productId && data.productSlug) {
-                const prd = await prisma.orm.public.Product
+                const prd = await prisma.orm.content.Product
                     .where({ slug: data.productSlug })
                     .select('id')
                     .first();
                 productId = prd?.id;
             }
             if (data.bookingReference) {
-                const booking = await prisma.orm.public.Booking
+                const booking = await prisma.orm.bookings.Booking
                     .where({ publicReference: data.bookingReference })
                     .select('id')
                     .first();
                 bookingId = booking?.id;
             }
 
-            const enquiry = await prisma.orm.public.ContactEnquiry.create({
+            const enquiry = await prisma.orm.crm.ContactEnquiry.create({
                 id: newId(),
                 updatedAt: ts(),
                 publicReference,
@@ -204,7 +204,7 @@ export default function contactEnquiriesRouter(prisma: Db = db) {
     // Admin: list enquiries
     router.get('/', requireAuth, requireAccess('enquiries.view_all', ['ADMIN', 'MARKETING', 'SALES']), async (req: AuthRequest, res) => {
         const { status, search } = req.query;
-        let query: any = prisma.orm.public.ContactEnquiry;
+        let query: any = prisma.orm.crm.ContactEnquiry;
         if (status) query = query.where({ status: String(status) });
         if (search) {
             const pattern = `%${search}%`;
@@ -226,9 +226,9 @@ export default function contactEnquiriesRouter(prisma: Db = db) {
     // Admin: stats
     router.get('/stats', requireAuth, requireAccess('enquiries.view_all', ['ADMIN', 'MARKETING', 'SALES']), async (_req: AuthRequest, res) => {
         const [total, newCount, inReview] = await Promise.all([
-            countOf(prisma.orm.public.ContactEnquiry),
-            countOf(prisma.orm.public.ContactEnquiry.where({ status: 'new' })),
-            countOf(prisma.orm.public.ContactEnquiry.where({ status: 'in_review' })),
+            countOf(prisma.orm.crm.ContactEnquiry),
+            countOf(prisma.orm.crm.ContactEnquiry.where({ status: 'new' })),
+            countOf(prisma.orm.crm.ContactEnquiry.where({ status: 'in_review' })),
         ]);
         res.json({ total, new: newCount, inReview });
     });
@@ -236,7 +236,7 @@ export default function contactEnquiriesRouter(prisma: Db = db) {
     // Public-scoped admin list: ADMIN + SUPER_ADMIN only (raw ContactEnquiry rows, no
     // service/product includes). Used by the enquiry admin dashboard's raw view.
     router.get('/admin', requireAuth, requireAccess('enquiries.view_all', ['ADMIN']), async (_req: AuthRequest, res) => {
-        const enquiries = await prisma.orm.public.ContactEnquiry
+        const enquiries = await prisma.orm.crm.ContactEnquiry
             .select('id', 'name', 'email', 'subject', 'message', 'enquiryType', 'status', 'assigneeId', 'createdAt')
             .orderBy((e: any) => e.createdAt.desc())
             .all();
@@ -245,7 +245,7 @@ export default function contactEnquiriesRouter(prisma: Db = db) {
 
     // Admin: single + update
     router.get('/:id', requireAuth, requireAccess('enquiries.view_all', ['ADMIN', 'MARKETING', 'SALES']), async (req: AuthRequest, res) => {
-        const enquiry = await prisma.orm.public.ContactEnquiry
+        const enquiry = await prisma.orm.crm.ContactEnquiry
             .where({ id: req.params.id })
             .include('service', (sv: any) => sv.select('id', 'title', 'slug'))
             .include('product', (p: any) => p.select('id', 'name', 'slug'))
@@ -265,7 +265,7 @@ export default function contactEnquiriesRouter(prisma: Db = db) {
         const parsed = adminUpdateSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
-            const existing = await prisma.orm.public.ContactEnquiry.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.crm.ContactEnquiry.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Not found' });
             const ctx = req.user?.sub ? { employeeId: req.user.sub, systemRole: req.user.role } : null;
             const isPrivileged = (ctx ? await hasPermission(ctx, 'enquiries.view_all') : false)
@@ -289,7 +289,7 @@ export default function contactEnquiriesRouter(prisma: Db = db) {
                 payload[k] = v;
             }
             if (parsed.data.respondedAt) payload.respondedAt = ts(parsed.data.respondedAt);
-            const enquiry = await prisma.orm.public.ContactEnquiry.where({ id: req.params.id }).update(payload);
+            const enquiry = await prisma.orm.crm.ContactEnquiry.where({ id: req.params.id }).update(payload);
             res.json(enquiry);
         } catch {
             res.status(404).json({ error: 'Not found' });

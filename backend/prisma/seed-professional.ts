@@ -189,15 +189,15 @@ async function main() {
 
   for (const d of DEPARTMENTS) {
     await prisma.transaction(async (tx) => {
-      const existing = await tx.orm.public.Department.where({ key: d.key }).first();
+      const existing = await tx.orm.people.Department.where({ key: d.key }).first();
       if (existing) {
-        await tx.orm.public.Department.where({ key: d.key }).update({
+        await tx.orm.people.Department.where({ key: d.key }).update({
           name: d.name,
           description: d.description,
           updatedAt: ts(),
         });
       } else {
-        await tx.orm.public.Department.create({
+        await tx.orm.people.Department.create({
           id: newId(),
           key: d.key,
           name: d.name,
@@ -210,14 +210,14 @@ async function main() {
   }
 
   for (const [deptKey, positions] of Object.entries(POSITIONS)) {
-    const dept = await prisma.orm.public.Department.where({ key: deptKey }).first();
+    const dept = await prisma.orm.people.Department.where({ key: deptKey }).first();
     if (!dept) {
       console.warn(`Skipping positions for unknown department ${deptKey}`);
       continue;
     }
     for (const p of positions) {
       await prisma.transaction(async (tx) => {
-        const existing = await tx.orm.public.Position
+        const existing = await tx.orm.people.Position
           .where((x) => x.departmentId.eq(dept.id))
           .where((x) => x.title.eq(p.title))
           .first();
@@ -227,12 +227,12 @@ async function main() {
           seniorityLevels: SENIORITY,
         };
         if (existing) {
-          await tx.orm.public.Position
+          await tx.orm.people.Position
             .where((x) => x.departmentId.eq(dept.id))
             .where((x) => x.title.eq(p.title))
             .update({ ...payload, updatedAt: ts() });
         } else {
-          await tx.orm.public.Position.create({
+          await tx.orm.people.Position.create({
             id: newId(),
             departmentId: dept.id,
             title: p.title,
@@ -247,12 +247,12 @@ async function main() {
 
   for (const p of PRESETS) {
     await prisma.transaction(async (tx) => {
-      const existing = await tx.orm.public.PermissionPreset.where({ key: p.key }).first();
+      const existing = await tx.orm.identity.PermissionPreset.where({ key: p.key }).first();
       const payload = { name: p.name, description: p.description, permissionKeys: uniqueKeys(p.keys) };
       if (existing) {
-        await tx.orm.public.PermissionPreset.where({ key: p.key }).update({ ...payload, updatedAt: ts() });
+        await tx.orm.identity.PermissionPreset.where({ key: p.key }).update({ ...payload, updatedAt: ts() });
       } else {
-        await tx.orm.public.PermissionPreset.create({
+        await tx.orm.identity.PermissionPreset.create({
           id: newId(),
           key: p.key,
           ...payload,

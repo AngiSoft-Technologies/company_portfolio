@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -20,7 +21,10 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/shared/services/runtimeConfig', () => ({ getConfig: h.getConfig }));
-vi.mock('../src/shared/services/providerEvents', () => ({ recordProviderEvent: h.recordProviderEvent }));
+vi.mock('../src/shared/services/providerEvents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/shared/services/providerEvents')>()),
+  recordProviderEvent: h.recordProviderEvent,
+}));
 vi.mock('../src/shared/services/secrets', () => ({ decryptSecret: h.decryptSecret }));
 vi.mock('../src/queue', () => ({ getQueue: () => ({ add: h.enqueue }) }));
 vi.mock('../src/modules/communications/services/eventProcessor', () => ({ processProviderEvent: h.processProviderEvent }));
@@ -31,12 +35,18 @@ vi.mock('../src/modules/communications/services/telegram', () => ({ verifyTelegr
 import communicationsWebhooksRouter from '../src/modules/communications/routes/webhooks';
 
 const prisma = {
-  orm: {
-    public: {
+  orm: nsOrm({
       ProviderConnection: { where: () => ({ all: async () => [{ id: 'conn-1' }] }) },
       ProviderSecret: { where: () => ({ orderBy: () => ({ first: async () => null }) }) },
-    },
-  },
+      WhatsAppWebhookReceipt: {
+        where: () => ({ first: async () => null }),
+        create: async (row: any) => row,
+      },
+      MetaWebhookReceipt: {
+        where: () => ({ first: async () => null }),
+        create: async (row: any) => row,
+      },
+  }),
 } as any;
 
 const router = communicationsWebhooksRouter(prisma);

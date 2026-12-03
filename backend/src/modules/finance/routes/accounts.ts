@@ -33,19 +33,19 @@ export default function financeAccountsRouter(prisma: Db) {
     if (req.query.provider) filters.provider = String(req.query.provider).toUpperCase();
     if (req.query.status) filters.status = String(req.query.status).toUpperCase();
     if (req.query.connectionId) filters.connectionId = String(req.query.connectionId);
-    const rows = await allRows(prisma.orm.public.FinanceAccount.where(filters as any).orderBy((a: any) => a.createdAt.desc()).all());
+    const rows = await allRows(prisma.orm.finance.FinanceAccount.where(filters as any).orderBy((a: any) => a.createdAt.desc()).all());
     res.json({ accounts: rows });
   }));
 
   router.get(['/accounts/:id', '/:id'], requireAccess('finance.accounts.view', VIEW_ROLES), route(async (req, res) => {
-    const account = await prisma.orm.public.FinanceAccount.where({ id: req.params.id } as any).first();
+    const account = await prisma.orm.finance.FinanceAccount.where({ id: req.params.id } as any).first();
     if (!account) return res.status(404).json({ error: 'Account not found' });
     return res.json({ account });
   }));
 
   router.post(['/', '/accounts'], requireAccess('finance.accounts.manage', MANAGE_ROLES), route(async (req: AuthRequest, res) => {
     const body = accountSchema.parse(req.body);
-    const account = await prisma.orm.public.FinanceAccount.create({
+    const account = await prisma.orm.finance.FinanceAccount.create({
       id: newId(),
       connectionId: body.connectionId,
       provider: body.provider.toUpperCase(),
@@ -70,9 +70,9 @@ export default function financeAccountsRouter(prisma: Db) {
 
   router.patch(['/accounts/:id', '/:id'], requireAccess('finance.accounts.manage', MANAGE_ROLES), route(async (req: AuthRequest, res) => {
     const body = accountSchema.partial().parse(req.body);
-    const existing = await prisma.orm.public.FinanceAccount.where({ id: req.params.id } as any).first();
+    const existing = await prisma.orm.finance.FinanceAccount.where({ id: req.params.id } as any).first();
     if (!existing) return res.status(404).json({ error: 'Account not found' });
-    const account = await prisma.orm.public.FinanceAccount.where({ id: existing.id }).update({
+    const account = await prisma.orm.finance.FinanceAccount.where({ id: existing.id }).update({
       ...('connectionId' in body ? { connectionId: body.connectionId } : {}),
       ...('provider' in body ? { provider: String(body.provider).toUpperCase() } : {}),
       ...('accountType' in body ? { accountType: body.accountType } : {}),
@@ -93,9 +93,9 @@ export default function financeAccountsRouter(prisma: Db) {
   }));
 
   router.delete(['/accounts/:id', '/:id'], requireAccess('finance.accounts.manage', MANAGE_ROLES), route(async (req: AuthRequest, res) => {
-    const existing = await prisma.orm.public.FinanceAccount.where({ id: req.params.id } as any).first();
+    const existing = await prisma.orm.finance.FinanceAccount.where({ id: req.params.id } as any).first();
     if (!existing) return res.status(404).json({ error: 'Account not found' });
-    await prisma.orm.public.FinanceAccount.where({ id: existing.id }).delete();
+    await prisma.orm.finance.FinanceAccount.where({ id: existing.id }).delete();
     await logAudit({
       ...actor(req), action: 'finance.account.delete', entity: 'FinanceAccount', entityId: existing.id,
       meta: { provider: existing.provider },

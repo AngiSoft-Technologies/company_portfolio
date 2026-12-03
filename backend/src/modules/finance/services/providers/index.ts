@@ -118,7 +118,7 @@ export async function selectPaymentRail(prisma: Db, input: SelectRailInput): Pro
   // rails, but an account is not required to route a provider action.
   const accountProviders = new Set<string>();
   try {
-    const accounts = await (prisma.orm.public.FinanceAccount
+    const accounts = await (prisma.orm.finance.FinanceAccount
       .where({ status: 'ACTIVE' } as any)
       .select('provider')
       .all() as unknown as Promise<any[]>);

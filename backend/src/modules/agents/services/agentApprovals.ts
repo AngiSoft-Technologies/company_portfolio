@@ -54,7 +54,7 @@ export async function syncAgentActions(prisma: Db, agent: any, output: AgentOutp
             .slice(0, MAX_ACTIONS_PER_RUN);
         if (!actions.length) return 0;
 
-        const pending = (await prisma.orm.public.ApprovalRequest
+        const pending = (await prisma.orm.system.ApprovalRequest
             .where({ entityType: ENTITY_TYPE, status: 'pending' })
             .limit(500)
             .all()) as any[];
@@ -67,7 +67,7 @@ export async function syncAgentActions(prisma: Db, agent: any, output: AgentOutp
             if (queued.has(entityId) || seen.has(entityId)) continue;
             seen.add(entityId);
             try {
-                await prisma.orm.public.ApprovalRequest.create({
+                await prisma.orm.system.ApprovalRequest.create({
                     id: newId(),
                     entityType: ENTITY_TYPE,
                     entityId,

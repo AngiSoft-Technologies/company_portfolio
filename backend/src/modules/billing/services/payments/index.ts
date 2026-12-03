@@ -210,14 +210,14 @@ export async function applyPaymentOutcome(prisma: Db, input: PaymentOutcomeInput
 
     try {
         const outcome = await prisma.transaction(async (tx) => {
-            const before = await tx.orm.public.Payment
+            const before = await tx.orm.bookings.Payment
                 .where({ providerId: input.providerId })
                 .first();
 
             let row: any = before;
             if (!before) {
                 try {
-                    row = await tx.orm.public.Payment.create({
+                    row = await tx.orm.bookings.Payment.create({
                     id: newId(),
                     updatedAt: ts(),
                         provider: input.provider as any,
@@ -232,7 +232,7 @@ export async function applyPaymentOutcome(prisma: Db, input: PaymentOutcomeInput
                         clientId: input.clientId ?? null,
                     });
                 } catch {
-                    row = await tx.orm.public.Payment
+                    row = await tx.orm.bookings.Payment
                         .where({ providerId: input.providerId })
                         .first();
                 }
@@ -240,7 +240,7 @@ export async function applyPaymentOutcome(prisma: Db, input: PaymentOutcomeInput
                 const patch: Record<string, unknown> = { status, metadata: meta };
                 if (input.reference && !before.reference) patch.reference = input.reference;
                 if (input.channelId && !before.channelId) patch.channelId = input.channelId;
-                row = await tx.orm.public.Payment.where({ id: before.id }).update(patch);
+                row = await tx.orm.bookings.Payment.where({ id: before.id }).update(patch);
             }
 
             const invoiceId = input.invoiceId ?? meta?.invoiceId ?? meta?.metadata?.invoiceId ?? null;
@@ -258,7 +258,7 @@ export async function applyPaymentOutcome(prisma: Db, input: PaymentOutcomeInput
             const activate = status === 'SUCCEEDED' && row?.bookingId && transitioned;
             if (activate) {
                 try {
-                    await tx.orm.public.Booking.where({ id: row.bookingId })
+                    await tx.orm.bookings.Booking.where({ id: row.bookingId })
                         .update({ depositPaidAt: ts(), status: 'DEPOSIT_PAID' as any });
                 } catch {}
             }
@@ -345,7 +345,7 @@ export async function applyPaymentOutcome(prisma: Db, input: PaymentOutcomeInput
                 depositActivated,
             });
             // Notify the booking owner (fire-and-forget).
-            void prisma.orm.public.Booking
+            void prisma.orm.bookings.Booking
                 .where({ id: payment.bookingId })
                 .select('id', 'assignedToId', 'publicReference', 'title')
                 .first()

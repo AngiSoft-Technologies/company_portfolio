@@ -19,7 +19,7 @@ const DEFAULT_INTERVAL_MS = 15 * 60 * 1000;
 
 export async function sweepSlaBreaches(): Promise<number> {
     const now = Date.now();
-    const tickets = (await prisma.orm.public.SupportTicket
+    const tickets = (await prisma.orm.crm.SupportTicket
         .where((t) => t.status.neq('resolved'))
         .where((t) => t.status.neq('closed'))
         .where((t) => t.slaBreachedAt.isNull())
@@ -32,7 +32,7 @@ export async function sweepSlaBreaches(): Promise<number> {
         if (!slaBreached(ticket.createdAt, ticket.priority, now)) continue;
 
         // Claim the breach marker first so concurrent sweeps can't double-alert.
-        const claimed = await prisma.orm.public.SupportTicket
+        const claimed = await prisma.orm.crm.SupportTicket
             .where((t) => t.id.eq(ticket.id))
             .where((t) => t.slaBreachedAt.isNull())
             .update({ slaBreachedAt: ts(now) })
@@ -47,7 +47,7 @@ export async function sweepSlaBreaches(): Promise<number> {
         if (ticket.assignedToId) targets.push(ticket.assignedToId);
         if (targets.length === 0) {
             // Unassigned breach → notify ADMIN staff so someone picks it up.
-            const admins = (await prisma.orm.public.Employee
+            const admins = (await prisma.orm.identity.Employee
                 .where((e) => e.role.eq('ADMIN'))
                 .select('id')
                 .all()) as any[];

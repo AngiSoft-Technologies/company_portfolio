@@ -10,7 +10,7 @@ export async function getEmployeePermissions(employeeId: string, enumRole?: stri
     const cached = permissionCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) return cached.permissions;
 
-    const assignments = await prisma.orm.public.EmployeeRoleAssignment
+    const assignments = await prisma.orm.identity.EmployeeRoleAssignment
         .where({ employeeId })
         .include('role', (role) =>
             role.include('rolePermissions', (rps) => rps.include('permission'))

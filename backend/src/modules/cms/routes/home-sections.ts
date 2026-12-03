@@ -17,7 +17,7 @@ export default function homeSectionsRouter(prisma: Db = db) {
     const router = Router();
 
     router.get('/', async (_req, res) => {
-        const sections = await prisma.orm.public.HomePageSection
+        const sections = await prisma.orm.content.HomePageSection
             .where({ visible: true })
             .orderBy((s: any) => s.order.asc())
             .all();
@@ -25,7 +25,7 @@ export default function homeSectionsRouter(prisma: Db = db) {
     });
 
     router.get('/admin', requireAuth, requireAccess('pages.update_home', ['ADMIN', 'MARKETING', 'CONTENT_CREATOR']), async (_req: AuthRequest, res) => {
-        const sections = await prisma.orm.public.HomePageSection
+        const sections = await prisma.orm.content.HomePageSection
             .orderBy((s: any) => s.order.asc())
             .all();
         res.json(sections);
@@ -36,7 +36,7 @@ export default function homeSectionsRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const payload: any = {};
         for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) payload[k] = v;
-        const section = await prisma.orm.public.HomePageSection.where({ id: req.params.id }).update(payload);
+        const section = await prisma.orm.content.HomePageSection.where({ id: req.params.id }).update(payload);
         res.json(section);
     });
 

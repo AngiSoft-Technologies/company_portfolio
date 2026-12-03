@@ -123,7 +123,7 @@ export async function generateReconciliationReport(
   const startMs = periodStart ? tsMs(periodStart) : null;
   const endMs = periodEnd ? tsMs(periodEnd) : null;
 
-  const run = await prisma.orm.public.ReconciliationRun.create({
+  const run = await prisma.orm.finance.ReconciliationRun.create({
     id: newId(),
     provider,
     financeAccountId: input.financeAccountId ?? null,
@@ -139,10 +139,10 @@ export async function generateReconciliationReport(
 
   try {
     const [payments, payouts, ledger, events] = await Promise.all([
-      allRows(prisma.orm.public.Payment.where({ provider: provider as any } as any).all()),
-      allRows(prisma.orm.public.Payout.where({ provider: provider as any } as any).all()),
-      allRows(prisma.orm.public.LedgerEntry.where({ provider: provider as any } as any).all()),
-      allRows(prisma.orm.public.ProviderEvent.where({ provider: provider as any, domain: 'FINANCE' } as any).all()),
+      allRows(prisma.orm.bookings.Payment.where({ provider: provider as any } as any).all()),
+      allRows(prisma.orm.finance.Payout.where({ provider: provider as any } as any).all()),
+      allRows(prisma.orm.finance.LedgerEntry.where({ provider: provider as any } as any).all()),
+      allRows(prisma.orm.system.ProviderEvent.where({ provider: provider as any, domain: 'FINANCE' } as any).all()),
     ]);
 
     const inScopePayments = payments.filter(
@@ -304,7 +304,7 @@ export async function generateReconciliationReport(
     }
 
     for (const exception of exceptions) {
-      await prisma.orm.public.ReconciliationItem.create({
+      await prisma.orm.finance.ReconciliationItem.create({
         id: newId(),
         runId: run.id,
         type: exception.type,
@@ -344,13 +344,13 @@ export async function generateReconciliationReport(
       amountLedger: sumMoney(inScopeLedger.map((row) => row.amount)),
       generatedAt: ts(),
     };
-    const completed = await prisma.orm.public.ReconciliationRun
+    const completed = await prisma.orm.finance.ReconciliationRun
       .where({ id: run.id })
       .update({ status: 'COMPLETED', summary: summary as any, completedAt: ts(), error: null } as any);
 
     return { run: completed ?? run, summary, exceptions };
   } catch (err: any) {
-    await prisma.orm.public.ReconciliationRun
+    await prisma.orm.finance.ReconciliationRun
       .where({ id: run.id })
       .update({ status: 'FAILED', error: String(err?.message || err).slice(0, 1000), completedAt: ts() } as any)
       .catch(() => undefined);
@@ -364,11 +364,11 @@ export async function resolveReconciliationItem(
   itemId: string,
   input: { actorId?: string | null; note?: string | null; resolution?: string | null },
 ): Promise<any> {
-  const existing = await prisma.orm.public.ReconciliationItem
+  const existing = await prisma.orm.finance.ReconciliationItem
     .where({ id: itemId } as any)
     .first();
   if (!existing) return null;
-  const updated = await prisma.orm.public.ReconciliationItem
+  const updated = await prisma.orm.finance.ReconciliationItem
     .where({ id: itemId })
     .update({
       status: 'RESOLVED',

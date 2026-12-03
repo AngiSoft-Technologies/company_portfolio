@@ -8,7 +8,7 @@ import { logAudit } from '../../../shared/services/audit';
  */
 export const serviceCategoriesService = {
     async create(data: any, user: any) {
-        const c = await prisma.orm.public.ServiceCategory.create({
+        const c = await prisma.orm.content.ServiceCategory.create({
             id: newId(),
             updatedAt: ts(),
             name: data.name,
@@ -28,7 +28,7 @@ export const serviceCategoriesService = {
         return c;
     },
     async list(options: any = {}) {
-        let query: any = prisma.orm.public.ServiceCategory;
+        let query: any = prisma.orm.content.ServiceCategory;
         if (options.where && Object.keys(options.where).length > 0) query = query.where(options.where);
         return query
             .orderBy([(c: any) => c.order.asc(), (c: any) => c.createdAt.desc()])
@@ -36,12 +36,12 @@ export const serviceCategoriesService = {
     },
     async get(id: string, options: any = {}) {
         const mergedWhere: any = { ...(options.where || {}), id };
-        return prisma.orm.public.ServiceCategory.where(mergedWhere).first();
+        return prisma.orm.content.ServiceCategory.where(mergedWhere).first();
     },
     async update(id: string, data: any, user: any) {
         const payload: any = {};
         for (const [k, v] of Object.entries(data)) if (v !== undefined) payload[k] = v;
-        const c = await prisma.orm.public.ServiceCategory.where({ id }).update(payload);
+        const c = await prisma.orm.content.ServiceCategory.where({ id }).update(payload);
         await logAudit({
             action: 'update_service_category',
             entity: 'ServiceCategory',
@@ -52,7 +52,7 @@ export const serviceCategoriesService = {
         return c ?? null;
     },
     async delete(id: string, user: any) {
-        await prisma.orm.public.ServiceCategory.where({ id }).delete();
+        await prisma.orm.content.ServiceCategory.where({ id }).delete();
         await logAudit({
             action: 'delete_service_category',
             entity: 'ServiceCategory',

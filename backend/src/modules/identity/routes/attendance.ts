@@ -68,7 +68,7 @@ const ctx = (req: AuthRequest) => ({ employeeId: req.user!.sub, systemRole: req.
 async function employeeNames(prisma: Db, ids: string[]) {
     const unique = [...new Set(ids.filter(Boolean))];
     if (!unique.length) return new Map<string, any>();
-    const rows = await prisma.orm.public.Employee
+    const rows = await prisma.orm.identity.Employee
         .where((e: any) => e.id.in(unique))
         .all();
     const wanted = new Set(unique);
@@ -94,19 +94,19 @@ export default function attendanceRouter(prisma: Db = db) {
             const can = await hasPermission(ctx(req), 'attendance.record');
             if (!can) return res.status(403).json({ error: 'Forbidden' });
             const workDate = todayKey();
-            const existing = await prisma.orm.public.AttendanceRecord
+            const existing = await prisma.orm.people.AttendanceRecord
                 .where({ employeeId: req.user!.sub, workDate: dayStart(workDate) })
                 .first();
             if (existing?.checkInAt) {
                 return res.status(409).json({ error: 'Already checked in today', record: existing });
             }
             if (existing) {
-                const updated = await prisma.orm.public.AttendanceRecord
+                const updated = await prisma.orm.people.AttendanceRecord
                     .where({ id: existing.id })
                     .update({ checkInAt: ts(), status: 'present', updatedAt: ts() });
                 return res.json(updated);
             }
-            const created = await prisma.orm.public.AttendanceRecord.create({
+            const created = await prisma.orm.people.AttendanceRecord.create({
                 id: newId(),
                 employeeId: req.user!.sub,
                 workDate: dayStart(workDate),
@@ -126,14 +126,14 @@ export default function attendanceRouter(prisma: Db = db) {
             const can = await hasPermission(ctx(req), 'attendance.record');
             if (!can) return res.status(403).json({ error: 'Forbidden' });
             const workDate = todayKey();
-            const existing = await prisma.orm.public.AttendanceRecord
+            const existing = await prisma.orm.people.AttendanceRecord
                 .where({ employeeId: req.user!.sub, workDate: dayStart(workDate) })
                 .first();
             if (!existing) return res.status(404).json({ error: 'No check-in found for today' });
             if (existing.checkOutAt) {
                 return res.status(409).json({ error: 'Already checked out today', record: existing });
             }
-            const updated = await prisma.orm.public.AttendanceRecord
+            const updated = await prisma.orm.people.AttendanceRecord
                 .where({ id: existing.id })
                 .update({ checkOutAt: ts(), updatedAt: ts() });
             res.json(updated);
@@ -147,7 +147,7 @@ export default function attendanceRouter(prisma: Db = db) {
             const can = await hasPermission(ctx(req), 'attendance.record');
             if (!can) return res.status(403).json({ error: 'Forbidden' });
             const { from, to } = req.query;
-            const rows = await prisma.orm.public.AttendanceRecord
+            const rows = await prisma.orm.people.AttendanceRecord
                 .where((r: any) => and(
                     r.employeeId.eq(req.user!.sub),
                     ...(from ? [r.workDate.gte(dayStart(String(from)))] : []),
@@ -172,8 +172,8 @@ export default function attendanceRouter(prisma: Db = db) {
                 ...(to ? [(r: any) => r.workDate.lte(dayStart(String(to)))] : []),
             ];
             const query: any = conds.length
-                ? prisma.orm.public.AttendanceRecord.where((r: any) => and(...conds.map((c) => c(r))))
-                : prisma.orm.public.AttendanceRecord;
+                ? prisma.orm.people.AttendanceRecord.where((r: any) => and(...conds.map((c) => c(r))))
+                : prisma.orm.people.AttendanceRecord;
             const rows = await query
                 .orderBy((r: any) => r.workDate.desc())
                 .limit(500)
@@ -190,7 +190,7 @@ export default function attendanceRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
             const data = parsed.data;
-            const created = await prisma.orm.public.AttendanceRecord.create({
+            const created = await prisma.orm.people.AttendanceRecord.create({
                 id: newId(),
                 employeeId: data.employeeId,
                 workDate: dayStart(data.workDate),
@@ -219,7 +219,7 @@ export default function attendanceRouter(prisma: Db = db) {
         const parsed = adminUpdateSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
-            const existing = await prisma.orm.public.AttendanceRecord.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.AttendanceRecord.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Record not found' });
             const data = parsed.data;
             const payload: any = { updatedAt: ts() };
@@ -228,7 +228,7 @@ export default function attendanceRouter(prisma: Db = db) {
                 if ((k === 'checkInAt' || k === 'checkOutAt') && v) payload[k] = ts(String(v));
                 else payload[k] = v;
             }
-            const updated = await prisma.orm.public.AttendanceRecord.where({ id: existing.id }).update(payload);
+            const updated = await prisma.orm.people.AttendanceRecord.where({ id: existing.id }).update(payload);
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -244,9 +244,9 @@ export default function attendanceRouter(prisma: Db = db) {
 
     router.delete('/admin/:id', requirePermission('attendance.manage'), async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.AttendanceRecord.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.AttendanceRecord.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Record not found' });
-            await prisma.orm.public.AttendanceRecord.where({ id: existing.id }).delete();
+            await prisma.orm.people.AttendanceRecord.where({ id: existing.id }).delete();
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -263,7 +263,7 @@ export default function attendanceRouter(prisma: Db = db) {
     // ── Holidays ──
     router.get('/admin/holidays', requirePermission('attendance.view'), async (_req: AuthRequest, res) => {
         try {
-            const rows = await prisma.orm.public.Holiday
+            const rows = await prisma.orm.people.Holiday
                 .orderBy((h: any) => h.date.asc())
                 .limit(500)
                 .all();
@@ -278,9 +278,9 @@ export default function attendanceRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
             const data = parsed.data;
-            const dupe = await prisma.orm.public.Holiday.where({ date: dayStart(data.date) }).first();
+            const dupe = await prisma.orm.people.Holiday.where({ date: dayStart(data.date) }).first();
             if (dupe) return res.status(409).json({ error: 'A holiday already exists on that date' });
-            const created = await prisma.orm.public.Holiday.create({
+            const created = await prisma.orm.people.Holiday.create({
                 id: newId(),
                 date: dayStart(data.date),
                 name: data.name,
@@ -305,14 +305,14 @@ export default function attendanceRouter(prisma: Db = db) {
         const parsed = holidaySchema.partial().safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
-            const existing = await prisma.orm.public.Holiday.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Holiday.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Holiday not found' });
             const data = parsed.data;
             const payload: any = { updatedAt: ts() };
             if (data.date !== undefined) payload.date = dayStart(data.date);
             if (data.name !== undefined) payload.name = data.name;
             if (data.isHalfDay !== undefined) payload.isHalfDay = data.isHalfDay;
-            const updated = await prisma.orm.public.Holiday.where({ id: existing.id }).update(payload);
+            const updated = await prisma.orm.people.Holiday.where({ id: existing.id }).update(payload);
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -328,9 +328,9 @@ export default function attendanceRouter(prisma: Db = db) {
 
     router.delete('/admin/holidays/:id', requirePermission('attendance.manage'), async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.Holiday.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Holiday.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Holiday not found' });
-            await prisma.orm.public.Holiday.where({ id: existing.id }).delete();
+            await prisma.orm.people.Holiday.where({ id: existing.id }).delete();
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -349,7 +349,7 @@ export default function attendanceRouter(prisma: Db = db) {
         try {
             const can = await hasPermission(ctx(req), 'attendance.record');
             if (!can) return res.status(403).json({ error: 'Forbidden' });
-            const rows = await prisma.orm.public.WorkSchedule
+            const rows = await prisma.orm.people.WorkSchedule
                 .where({ employeeId: req.user!.sub })
                 .orderBy((s: any) => s.weekday.asc())
                 .all();
@@ -363,11 +363,11 @@ export default function attendanceRouter(prisma: Db = db) {
         try {
             const { employeeId } = req.query;
             const rows = employeeId
-                ? await prisma.orm.public.WorkSchedule
+                ? await prisma.orm.people.WorkSchedule
                     .where({ employeeId: String(employeeId) })
                     .orderBy((s: any) => s.weekday.asc())
                     .all()
-                : await prisma.orm.public.WorkSchedule
+                : await prisma.orm.people.WorkSchedule
                     .orderBy((s: any) => s.employeeId.asc())
                     .limit(2000)
                     .all();
@@ -385,7 +385,7 @@ export default function attendanceRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
             const employeeId = req.params.employeeId;
-            const employee = await prisma.orm.public.Employee.where({ id: employeeId }).first();
+            const employee = await prisma.orm.identity.Employee.where({ id: employeeId }).first();
             if (!employee) return res.status(404).json({ error: 'Employee not found' });
             const seen = new Set<number>();
             for (const day of parsed.data.days) {
@@ -394,13 +394,13 @@ export default function attendanceRouter(prisma: Db = db) {
                 }
                 seen.add(day.weekday);
             }
-            const existing = await prisma.orm.public.WorkSchedule.where({ employeeId }).all();
+            const existing = await prisma.orm.people.WorkSchedule.where({ employeeId }).all();
             for (const row of existing) {
-                await prisma.orm.public.WorkSchedule.where({ id: (row as any).id }).delete();
+                await prisma.orm.people.WorkSchedule.where({ id: (row as any).id }).delete();
             }
             const created = [];
             for (const day of parsed.data.days) {
-                created.push(await prisma.orm.public.WorkSchedule.create({
+                created.push(await prisma.orm.people.WorkSchedule.create({
                     id: newId(),
                     employeeId,
                     weekday: day.weekday,
@@ -435,8 +435,8 @@ export default function attendanceRouter(prisma: Db = db) {
                 ...(to ? [(r: any) => r.workDate.lte(dayStart(String(to)))] : []),
             ];
             const base: any = conds.length
-                ? prisma.orm.public.AttendanceRecord.where((r: any) => and(...conds.map((c) => c(r))))
-                : prisma.orm.public.AttendanceRecord;
+                ? prisma.orm.people.AttendanceRecord.where((r: any) => and(...conds.map((c) => c(r))))
+                : prisma.orm.people.AttendanceRecord;
             const rows = await base
                 .orderBy((r: any) => r.workDate.asc())
                 .limit(10000)
@@ -505,7 +505,7 @@ export default function attendanceRouter(prisma: Db = db) {
             const emailToId = new Map<string, string>();
             const validIds = new Set<string>();
             if (emails.length) {
-                const emps = await prisma.orm.public.Employee
+                const emps = await prisma.orm.identity.Employee
                     .where((e: any) => e.email.in(emails))
                     .all();
                 for (const e of emps as any[]) {
@@ -520,7 +520,7 @@ export default function attendanceRouter(prisma: Db = db) {
             )];
             const missingIds = explicitIds.filter((id) => !validIds.has(id) && !emailToId.has(id));
             if (missingIds.length) {
-                const emps = await prisma.orm.public.Employee
+                const emps = await prisma.orm.identity.Employee
                     .where((e: any) => e.id.in(missingIds))
                     .all();
                 for (const e of emps as any[]) validIds.add(e.id);
@@ -543,7 +543,7 @@ export default function attendanceRouter(prisma: Db = db) {
                     continue;
                 }
                 try {
-                    const existing = await prisma.orm.public.AttendanceRecord
+                    const existing = await prisma.orm.people.AttendanceRecord
                         .where({ employeeId, workDate: dayStart(row.workDate) })
                         .first();
                     const payload: any = {
@@ -554,10 +554,10 @@ export default function attendanceRouter(prisma: Db = db) {
                         updatedAt: ts(),
                     };
                     if (existing) {
-                        await prisma.orm.public.AttendanceRecord.where({ id: (existing as any).id }).update(payload);
+                        await prisma.orm.people.AttendanceRecord.where({ id: (existing as any).id }).update(payload);
                         updated += 1;
                     } else {
-                        await prisma.orm.public.AttendanceRecord.create({
+                        await prisma.orm.people.AttendanceRecord.create({
                             id: newId(),
                             employeeId,
                             workDate: dayStart(row.workDate),

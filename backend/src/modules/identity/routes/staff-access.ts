@@ -120,7 +120,7 @@ export default function staffAccessRouter() {
     router.get('/staff/:id/access', ...readGuard, asyncHandler(async (req: AuthRequest, res) => {
         const employeeId = req.params.id;
 
-        const employee = await prisma.orm.public.Employee
+        const employee = await prisma.orm.identity.Employee
             .where({ id: employeeId })
             .select('id', 'firstName', 'lastName', 'email', 'role', 'departmentId', 'positionId', 'seniorityLevel', 'publicTitle')
             .include('position', (p) => p.select('displayTitleTemplate'))
@@ -132,22 +132,22 @@ export default function staffAccessRouter() {
         const displayTitle = employee.publicTitle ?? null;
 
         const [departments, positions, presets, position] = await Promise.all([
-            prisma.orm.public.Department.orderBy((d) => d.name.asc()).all(),
-            prisma.orm.public.Position
+            prisma.orm.people.Department.orderBy((d) => d.name.asc()).all(),
+            prisma.orm.people.Position
                 .orderBy((p) => p.title.asc())
                 .select('id', 'departmentId', 'title', 'displayTitleTemplate', 'defaultPermissionKeys', 'seniorityLevels')
                 .all(),
-            prisma.orm.public.PermissionPreset
+            prisma.orm.identity.PermissionPreset
                 .orderBy((p) => p.name.asc())
                 .select('id', 'key', 'name', 'permissionKeys')
                 .all(),
             employee.positionId
-                ? prisma.orm.public.Position.where({ id: employee.positionId }).select('defaultPermissionKeys').first()
+                ? prisma.orm.people.Position.where({ id: employee.positionId }).select('defaultPermissionKeys').first()
                 : Promise.resolve(null)
         ]);
 
         // ── Current direct permissions ──
-        const empPermRows = await prisma.orm.public.EmployeePermission
+        const empPermRows = await prisma.orm.identity.EmployeePermission
             .where({ employeeId })
             .select('permissionKey', 'effect')
             .all();
@@ -157,7 +157,7 @@ export default function staffAccessRouter() {
         }));
 
         // ── Role permissions (EmployeeRoleAssignment → AppRole → Permission) ──
-        const roleAssignments = await prisma.orm.public.EmployeeRoleAssignment
+        const roleAssignments = await prisma.orm.identity.EmployeeRoleAssignment
             .where({ employeeId })
             .include('role', (role) => role.include('rolePermissions', (rp) => rp.include('permission')))
             .all();
@@ -178,10 +178,10 @@ export default function staffAccessRouter() {
 
         // ── Assignment scopes ──
         const [ptm, pe, bookings, enquiries] = await Promise.all([
-            prisma.orm.public.ProductTeamMember.where({ employeeId }).select('productId').all(),
-            prisma.orm.public.ProjectEmployee.where({ employeeId }).select('projectId').all(),
-            prisma.orm.public.Booking.where({ assignedToId: employeeId }).select('id').all(),
-            prisma.orm.public.ContactEnquiry.where({ assigneeId: employeeId }).select('id').all()
+            prisma.orm.content.ProductTeamMember.where({ employeeId }).select('productId').all(),
+            prisma.orm.projects.ProjectEmployee.where({ employeeId }).select('projectId').all(),
+            prisma.orm.bookings.Booking.where({ assignedToId: employeeId }).select('id').all(),
+            prisma.orm.crm.ContactEnquiry.where({ assigneeId: employeeId }).select('id').all()
         ]);
 
         const assignmentScopes = {
@@ -246,7 +246,7 @@ export default function staffAccessRouter() {
     router.put('/staff/:id/access', ...writeAccessGuard, asyncHandler(async (req: AuthRequest, res) => {
         const employeeId = req.params.id;
 
-        const employee = await prisma.orm.public.Employee.where({ id: employeeId }).select('id').first();
+        const employee = await prisma.orm.identity.Employee.where({ id: employeeId }).select('id').first();
         if (!employee) return res.status(404).json({ error: 'Employee not found' });
 
         const parsed = assignmentPayloadSchema.safeParse(req.body);
@@ -255,16 +255,16 @@ export default function staffAccessRouter() {
 
         // Validate department/position existence if provided.
         if (body.departmentId) {
-            const dept = await prisma.orm.public.Department.where({ id: body.departmentId }).select('id').first();
+            const dept = await prisma.orm.people.Department.where({ id: body.departmentId }).select('id').first();
             if (!dept) return res.status(400).json({ error: 'Invalid departmentId' });
         }
         if (body.positionId) {
-            const pos = await prisma.orm.public.Position.where({ id: body.positionId }).select('id').first();
+            const pos = await prisma.orm.people.Position.where({ id: body.positionId }).select('id').first();
             if (!pos) return res.status(400).json({ error: 'Invalid positionId' });
         }
 
         // ── Identity update ──
-        await prisma.orm.public.Employee.where({ id: employeeId }).update({
+        await prisma.orm.identity.Employee.where({ id: employeeId }).update({
             departmentId: body.departmentId ?? null,
             positionId: body.positionId ?? null,
             seniorityLevel: body.seniorityLevel ?? null,
@@ -276,7 +276,7 @@ export default function staffAccessRouter() {
         // vocabulary instead of accumulating aliases forever (legacy rows are
         // still readable via `canonicalKey()` in the resolver).
         const effect = (e: string): 'GRANT' | 'DENY' => (e === 'DENY' ? 'DENY' : 'GRANT');
-        await prisma.orm.public.EmployeePermission.where({ employeeId }).deleteAndCount();
+        await prisma.orm.identity.EmployeePermission.where({ employeeId }).deleteAndCount();
         const written = new Set<string>();
         if (body.directPermissions.length) {
             for (const dp of body.directPermissions) {
@@ -284,7 +284,7 @@ export default function staffAccessRouter() {
                 if (written.has(permissionKey)) continue;
                 written.add(permissionKey);
                 try {
-                    await prisma.orm.public.EmployeePermission.create({
+                    await prisma.orm.identity.EmployeePermission.create({
                         id: newId(),
                         employeeId,
                         permissionKey,
@@ -296,43 +296,43 @@ export default function staffAccessRouter() {
         }
 
         // ── Product assignments: replace ──
-        await prisma.orm.public.ProductTeamMember.where({ employeeId }).deleteAndCount();
+        await prisma.orm.content.ProductTeamMember.where({ employeeId }).deleteAndCount();
         if (body.assignmentScopes.products.length) {
             for (const productId of body.assignmentScopes.products) {
                 try {
-                    await prisma.orm.public.ProductTeamMember.create({ id: newId(), employeeId, productId });
+                    await prisma.orm.content.ProductTeamMember.create({ id: newId(), employeeId, productId });
                 } catch { /* skipDuplicates */ }
             }
         }
 
         // ── Project assignments: replace ──
-        await prisma.orm.public.ProjectEmployee.where({ employeeId }).deleteAndCount();
+        await prisma.orm.projects.ProjectEmployee.where({ employeeId }).deleteAndCount();
         if (body.assignmentScopes.projects.length) {
             for (const projectId of body.assignmentScopes.projects) {
                 try {
-                    await prisma.orm.public.ProjectEmployee.create({ id: newId(), employeeId, projectId });
+                    await prisma.orm.projects.ProjectEmployee.create({ id: newId(), employeeId, projectId });
                 } catch { /* skipDuplicates */ }
             }
         }
 
         // ── Booking assignments: set listed, clear previously-assigned-but-removed ──
         const bookingIds = body.assignmentScopes.bookings;
-        await prisma.orm.public.Booking
+        await prisma.orm.bookings.Booking
             .where((b) => and(b.assignedToId.eq(employeeId), b.id.notIn(bookingIds)))
             .updateAll({ assignedToId: null });
         if (bookingIds.length) {
-            await prisma.orm.public.Booking
+            await prisma.orm.bookings.Booking
                 .where((b) => b.id.in(bookingIds))
                 .updateAll({ assignedToId: employeeId });
         }
 
         // ── Enquiry assignments: same pattern ──
         const enquiryIds = body.assignmentScopes.enquiries;
-        await prisma.orm.public.ContactEnquiry
+        await prisma.orm.crm.ContactEnquiry
             .where((e) => and(e.assigneeId.eq(employeeId), e.id.notIn(enquiryIds)))
             .updateAll({ assigneeId: null });
         if (enquiryIds.length) {
-            await prisma.orm.public.ContactEnquiry
+            await prisma.orm.crm.ContactEnquiry
                 .where((e) => e.id.in(enquiryIds))
                 .updateAll({ assigneeId: employeeId });
         }
@@ -346,7 +346,7 @@ export default function staffAccessRouter() {
 
     // ─── 3. Departments CRUD ─────────────────────────────────────────────────
     router.get('/departments', ...readGuard, asyncHandler(async (_req: AuthRequest, res) => {
-        const departments = await prisma.orm.public.Department
+        const departments = await prisma.orm.people.Department
             .orderBy((d) => d.name.asc())
             .select('id', 'key', 'name', 'description')
             .all();
@@ -357,7 +357,7 @@ export default function staffAccessRouter() {
         const parsed = departmentSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const { description, ...data } = parsed.data;
-        const dept = await prisma.orm.public.Department.create({
+        const dept = await prisma.orm.people.Department.create({
             id: newId(),
             updatedAt: ts(),
             key: data.key,
@@ -371,7 +371,7 @@ export default function staffAccessRouter() {
         const parsed = departmentSchema.partial().safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const { description, ...data } = parsed.data;
-        const dept = await prisma.orm.public.Department.where({ id: req.params.id }).update({
+        const dept = await prisma.orm.people.Department.where({ id: req.params.id }).update({
             ...(data.key !== undefined ? { key: data.key } : {}),
             ...(data.name !== undefined ? { name: data.name } : {}),
             ...(description !== undefined ? { description } : {}),
@@ -380,13 +380,13 @@ export default function staffAccessRouter() {
     }));
 
     router.delete('/departments/:id', ...deptWriteGuard, asyncHandler(async (req: AuthRequest, res) => {
-        await prisma.orm.public.Department.where({ id: req.params.id }).delete();
+        await prisma.orm.people.Department.where({ id: req.params.id }).delete();
         res.json({ ok: true });
     }));
 
     // ─── 4. Positions CRUD ──────────────────────────────────────────────────
     router.get('/positions', ...readGuard, asyncHandler(async (_req: AuthRequest, res) => {
-        const positions = await prisma.orm.public.Position
+        const positions = await prisma.orm.people.Position
             .orderBy((p) => p.title.asc())
             .select('id', 'departmentId', 'title', 'displayTitleTemplate', 'defaultPermissionKeys', 'seniorityLevels')
             .all();
@@ -396,7 +396,7 @@ export default function staffAccessRouter() {
     router.post('/positions', ...positionWriteGuard, asyncHandler(async (req: AuthRequest, res) => {
         const parsed = positionSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const pos = await prisma.orm.public.Position.create({
+        const pos = await prisma.orm.people.Position.create({
             id: newId(),
             updatedAt: ts(),
             departmentId: parsed.data.departmentId,
@@ -411,7 +411,7 @@ export default function staffAccessRouter() {
     router.put('/positions/:id', ...positionWriteGuard, asyncHandler(async (req: AuthRequest, res) => {
         const parsed = positionSchema.partial().safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const pos = await prisma.orm.public.Position.where({ id: req.params.id }).update({
+        const pos = await prisma.orm.people.Position.where({ id: req.params.id }).update({
             ...(parsed.data.departmentId !== undefined ? { departmentId: parsed.data.departmentId } : {}),
             ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
             ...(parsed.data.displayTitleTemplate !== undefined ? { displayTitleTemplate: parsed.data.displayTitleTemplate } : {}),
@@ -424,7 +424,7 @@ export default function staffAccessRouter() {
     router.patch('/positions/:id', ...positionWriteGuard, asyncHandler(async (req: AuthRequest, res) => {
         const parsed = positionSchema.partial().safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const pos = await prisma.orm.public.Position.where({ id: req.params.id }).update({
+        const pos = await prisma.orm.people.Position.where({ id: req.params.id }).update({
             ...(parsed.data.departmentId !== undefined ? { departmentId: parsed.data.departmentId } : {}),
             ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
             ...(parsed.data.displayTitleTemplate !== undefined ? { displayTitleTemplate: parsed.data.displayTitleTemplate } : {}),
@@ -435,13 +435,13 @@ export default function staffAccessRouter() {
     }));
 
     router.delete('/positions/:id', ...positionWriteGuard, asyncHandler(async (req: AuthRequest, res) => {
-        await prisma.orm.public.Position.where({ id: req.params.id }).delete();
+        await prisma.orm.people.Position.where({ id: req.params.id }).delete();
         res.json({ ok: true });
     }));
 
     // ─── 5. Permission presets CRUD ─────────────────────────────────────────
     router.get('/permission-presets', ...readGuard, asyncHandler(async (_req: AuthRequest, res) => {
-        const presets = await prisma.orm.public.PermissionPreset
+        const presets = await prisma.orm.identity.PermissionPreset
             .orderBy((p) => p.name.asc())
             .select('id', 'key', 'name', 'description', 'permissionKeys')
             .all();
@@ -451,7 +451,7 @@ export default function staffAccessRouter() {
     router.post('/permission-presets', ...presetWriteGuard, asyncHandler(async (req: AuthRequest, res) => {
         const parsed = presetSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const preset = await prisma.orm.public.PermissionPreset.create({
+        const preset = await prisma.orm.identity.PermissionPreset.create({
             id: newId(),
             updatedAt: ts(),
             key: parsed.data.key,
@@ -465,7 +465,7 @@ export default function staffAccessRouter() {
     router.put('/permission-presets/:id', ...presetWriteGuard, asyncHandler(async (req: AuthRequest, res) => {
         const parsed = presetSchema.partial().safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const preset = await prisma.orm.public.PermissionPreset.where({ id: req.params.id }).update({
+        const preset = await prisma.orm.identity.PermissionPreset.where({ id: req.params.id }).update({
             ...(parsed.data.key !== undefined ? { key: parsed.data.key } : {}),
             ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
             ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
@@ -475,7 +475,7 @@ export default function staffAccessRouter() {
     }));
 
     router.delete('/permission-presets/:id', ...presetWriteGuard, asyncHandler(async (req: AuthRequest, res) => {
-        await prisma.orm.public.PermissionPreset.where({ id: req.params.id }).delete();
+        await prisma.orm.identity.PermissionPreset.where({ id: req.params.id }).delete();
         res.json({ ok: true });
     }));
 

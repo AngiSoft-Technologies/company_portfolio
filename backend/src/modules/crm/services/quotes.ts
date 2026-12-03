@@ -15,10 +15,10 @@ import { crmError } from './errors';
 import { QUOTE_STATUS_ORDER, isLegalQuoteTransition } from './pipelineRules';
 
 export type Quote = Omit<
-  Models.public_Quote,
+  Models.crm_Quote,
   'opportunity' | 'booking' | 'client' | 'createdBy' | 'invoices' | 'lineItems'
 >;
-export type QuoteLineItem = Omit<Models.public_QuoteLineItem, 'quote' | 'service' | 'product'>;
+export type QuoteLineItem = Omit<Models.crm_QuoteLineItem, 'quote' | 'service' | 'product'>;
 export type QuoteWithLineItems = Quote & { lineItems: QuoteLineItem[] };
 
 export { QUOTE_STATUS_ORDER, QUOTE_STAGE_FLOW } from './pipelineRules';
@@ -146,7 +146,7 @@ function computeTotals(input: QuoteTotalsInput, fallback?: {
 
 async function insertQuoteLineItems(tx: Tx, quoteId: string, rows: NormalizedLineItem[]) {
   for (const row of rows) {
-    await tx.orm.public.QuoteLineItem.create({
+    await tx.orm.crm.QuoteLineItem.create({
       id: newId(),
       quoteId,
       description: row.description,
@@ -161,9 +161,9 @@ async function insertQuoteLineItems(tx: Tx, quoteId: string, rows: NormalizedLin
 }
 
 async function replaceQuoteLineItems(tx: Tx, quoteId: string, rows: NormalizedLineItem[]) {
-  const existing = await tx.orm.public.QuoteLineItem.where({ quoteId }).all();
+  const existing = await tx.orm.crm.QuoteLineItem.where({ quoteId }).all();
   for (const item of existing) {
-    await tx.orm.public.QuoteLineItem.where({ id: item.id }).delete();
+    await tx.orm.crm.QuoteLineItem.where({ id: item.id }).delete();
   }
   await insertQuoteLineItems(tx, quoteId, rows);
 }
@@ -174,7 +174,7 @@ export async function listQuotes(prisma: Db, filters: QuoteFilters = {}): Promis
   if (filters.opportunityId) where.opportunityId = filters.opportunityId;
   if (filters.clientId) where.clientId = filters.clientId;
 
-  let query = prisma.orm.public.Quote;
+  let query = prisma.orm.crm.Quote;
   if (Object.keys(where).length > 0) query = query.where(where);
   const rows = await query
     .orderBy((q) => q.createdAt.desc())
@@ -185,7 +185,7 @@ export async function listQuotes(prisma: Db, filters: QuoteFilters = {}): Promis
 }
 
 export async function getQuote(prisma: Db, id: string): Promise<QuoteWithLineItems | null> {
-  const row = await prisma.orm.public.Quote
+  const row = await prisma.orm.crm.Quote
     .where({ id })
     .include('lineItems', (li) => li.orderBy((x) => x.sortOrder.asc()))
     .first();
@@ -199,7 +199,7 @@ export async function createQuote(
 ): Promise<QuoteWithLineItems> {
   let opportunity: { clientId: string | null; bookingId: string | null; currency: string } | null = null;
   if (input.opportunityId) {
-    opportunity = await prisma.orm.public.Opportunity
+    opportunity = await prisma.orm.crm.Opportunity
       .where({ id: input.opportunityId })
       .select('clientId', 'bookingId', 'currency')
       .first();
@@ -212,7 +212,7 @@ export async function createQuote(
   const refs = referenceFor(id);
 
   await prisma.transaction(async (tx) => {
-    await tx.orm.public.Quote.create({
+    await tx.orm.crm.Quote.create({
       id,
       publicReference: refs.publicReference,
       number: refs.number,
@@ -291,7 +291,7 @@ export async function updateQuote(
       const normalized = normalizeLineItems(input.lineItems);
       await replaceQuoteLineItems(tx, id, normalized.rows);
     }
-    await tx.orm.public.Quote.where({ id }).update(patch);
+    await tx.orm.crm.Quote.where({ id }).update(patch);
   });
 
   const updated = await getQuote(prisma, id);
@@ -304,7 +304,7 @@ export async function convertQuoteToInvoice(
   quoteId: string,
   actorId?: string | null,
   dueDays = 30,
-): Promise<Models.public_Invoice & { lineItems: Models.public_InvoiceLineItem[] }> {
+): Promise<Models.crm_Invoice & { lineItems: Models.crm_InvoiceLineItem[] }> {
   const quote = await getQuote(prisma, quoteId);
   if (!quote) throw crmError(404, 'Quote not found');
   if (quote.status !== 'accepted') {
@@ -313,7 +313,7 @@ export async function convertQuoteToInvoice(
 
   let opportunity: { clientId: string | null; bookingId: string | null } | null = null;
   if (quote.opportunityId) {
-    opportunity = await prisma.orm.public.Opportunity
+    opportunity = await prisma.orm.crm.Opportunity
       .where({ id: quote.opportunityId })
       .select('clientId', 'bookingId')
       .first();
@@ -324,7 +324,7 @@ export async function convertQuoteToInvoice(
   const dueAt = ts(Date.now() + Math.max(0, Number(dueDays) || 30) * 24 * 60 * 60 * 1000);
 
   await prisma.transaction(async (tx) => {
-    await tx.orm.public.Invoice.create({
+    await tx.orm.crm.Invoice.create({
       id,
       publicReference: refs.publicReference,
       number: refs.number,
@@ -348,7 +348,7 @@ export async function convertQuoteToInvoice(
     });
 
     for (const [index, item] of quote.lineItems.entries()) {
-      await tx.orm.public.InvoiceLineItem.create({
+      await tx.orm.crm.InvoiceLineItem.create({
         id: newId(),
         invoiceId: id,
         description: item.description,
@@ -360,10 +360,10 @@ export async function convertQuoteToInvoice(
     }
   });
 
-  const invoice = await prisma.orm.public.Invoice
+  const invoice = await prisma.orm.crm.Invoice
     .where({ id })
     .include('lineItems', (li) => li.orderBy((x) => x.sortOrder.asc()))
     .first();
   if (!invoice) throw crmError(500, 'Invoice creation failed');
-  return invoice as Models.public_Invoice & { lineItems: Models.public_InvoiceLineItem[] };
+  return invoice as Models.crm_Invoice & { lineItems: Models.crm_InvoiceLineItem[] };
 }

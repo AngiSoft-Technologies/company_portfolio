@@ -36,14 +36,14 @@ export default function communicationsRulesRouter(prisma: Db) {
   router.use(requireAuth);
 
   router.get('/', requireAccess('communications.inbox.view', ['ADMIN', 'MANAGER', 'SUPER_ADMIN']), async (_req, res) => {
-    const rules = await prisma.orm.public.RoutingRule
+    const rules = await prisma.orm.communications.RoutingRule
       .orderBy((r: any) => r.priority.asc()).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
     res.json({ rules });
   });
 
   router.post('/', requireAccess('communications.rules.manage', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
     const body = ruleSchema.parse(req.body);
-    const rule = await prisma.orm.public.RoutingRule.create({
+    const rule = await prisma.orm.communications.RoutingRule.create({
       id: newId(), name: body.name, enabled: body.enabled, priority: body.priority,
       channel: body.channel ?? null, conditions: (body.conditions ?? null) as any, actions: body.actions as any,
       createdById: req.user?.sub ?? null, createdAt: ts(), updatedAt: ts(),
@@ -58,13 +58,13 @@ export default function communicationsRulesRouter(prisma: Db) {
 
   router.patch('/:id', requireAccess('communications.rules.manage', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
     const body = ruleSchema.partial().refine((value) => Object.keys(value).length > 0).parse(req.body);
-    const existing = await prisma.orm.public.RoutingRule.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const existing = await prisma.orm.communications.RoutingRule.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!existing) return res.status(404).json({ error: 'Not found' });
     const patch: Record<string, unknown> = { updatedAt: ts() };
     for (const key of ['name', 'enabled', 'priority', 'channel', 'conditions', 'actions'] as const) {
       if (key in body) patch[key] = (body as any)[key] ?? null;
     }
-    const rule = await prisma.orm.public.RoutingRule.where({ id: existing.id }).update(patch as any);
+    const rule = await prisma.orm.communications.RoutingRule.where({ id: existing.id }).update(patch as any);
     await logAudit({
       actorId: req.user?.sub, actorRole: req.user?.role as any,
       action: 'communications.rule.update', entity: 'RoutingRule', entityId: existing.id,
@@ -74,9 +74,9 @@ export default function communicationsRulesRouter(prisma: Db) {
   });
 
   router.delete('/:id', requireAccess('communications.rules.manage', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
-    const existing = await prisma.orm.public.RoutingRule.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const existing = await prisma.orm.communications.RoutingRule.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!existing) return res.status(404).json({ error: 'Not found' });
-    await prisma.orm.public.RoutingRule.where({ id: existing.id }).delete();
+    await prisma.orm.communications.RoutingRule.where({ id: existing.id }).delete();
     await logAudit({
       actorId: req.user?.sub, actorRole: req.user?.role as any,
       action: 'communications.rule.delete', entity: 'RoutingRule', entityId: existing.id,

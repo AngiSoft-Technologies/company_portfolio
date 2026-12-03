@@ -1,5 +1,5 @@
 import dotenv from 'dotenv';
-import { Client } from 'pg';
+import { Client, Pool } from 'pg';
 import { db, type Db, type Tx } from './prisma/db';
 import { resolveDatabaseUrl } from './connectionUrl';
 
@@ -16,6 +16,16 @@ const rawDatabaseUrl =
 // ─── Environment detection ─────────────────────────────────────
 const isProduction = process.env.NODE_ENV === 'production';
 const isNeonUrl = rawDatabaseUrl.includes('.neon.tech');
+
+// Shared pool for database routines not currently exposed by the Prisma 8
+// façade (notably the SKIP LOCKED outbox claim function).
+export const databaseRoutinePool = new Pool({
+    connectionString: rawDatabaseUrl,
+    ssl: isNeonUrl ? { rejectUnauthorized: false } : undefined,
+    max: 2,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
+});
 
 if (process.env.DATABASE_URL_REPLICA) {
     console.warn('⚠️ DATABASE_URL_REPLICA is set but Prisma 8 has no read-replica routing yet — ignoring.');
@@ -53,6 +63,7 @@ export async function validateDatabaseConnection(): Promise<boolean> {
 export async function disconnectDatabase(): Promise<void> {
     try {
         await db.close();
+        await databaseRoutinePool.end();
         console.log('🗄️  Database disconnected gracefully');
     } catch (err: any) {
         console.error('⚠️  Error disconnecting database:', err.message);

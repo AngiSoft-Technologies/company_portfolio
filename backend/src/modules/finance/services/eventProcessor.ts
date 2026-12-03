@@ -97,12 +97,12 @@ function providerIdOf(payload: any): string {
 async function recordRefund(prisma: Db, event: any, provider: string, input: {
   externalRef: string; amount: MoneyInput; currency: string; paymentId?: string | null;
 }) {
-  const existing = await prisma.orm.public.Refund
+  const existing = await prisma.orm.finance.Refund
     .where({ provider: provider as any, externalRef: input.externalRef } as any)
     .first()
     .catch(() => null);
   if (existing) return existing;
-  const refund = await prisma.orm.public.Refund.create({
+  const refund = await prisma.orm.finance.Refund.create({
     id: newId(),
     paymentId: input.paymentId ?? null,
     provider,
@@ -144,6 +144,15 @@ async function handlePayPal(prisma: Db, event: any, payload: any) {
         amount: amountOf(resource),
         currency: currencyOf(resource),
       });
+      const refundId = externalRef;
+      const known = await prisma.orm.finance_paypal.PayPalRefundRecord.where({ refundId } as any).first().catch(() => null);
+      if (!known) await prisma.orm.finance_paypal.PayPalRefundRecord.create({
+        id: newId(), captureId: String(resource.supplementary_data?.related_ids?.capture_id || 'unknown'),
+        refundId, requestId: String(resource.invoice_id || externalRef), status: 'COMPLETED',
+        amount: toMoney(amountOf(resource)), currency: currencyOf(resource),
+        reason: String(resource.note_to_payer || '') || null, response: resource as any,
+        createdAt: ts(), updatedAt: ts(),
+      } as any).catch(() => undefined);
     }
     return;
   }
@@ -163,6 +172,19 @@ async function handlePayPal(prisma: Db, event: any, payload: any) {
     status,
     metadata: { ...payload, webhookEventId: event.id },
   });
+  if (/CAPTURE/.test(type) && captureId) {
+    const orderId = String(paypal.orderIdFromCaptureEvent(resource) || reference || captureId);
+    const existingCapture = await prisma.orm.finance_paypal.PayPalCapture.where({ captureId } as any).first().catch(() => null);
+    if (!existingCapture) await prisma.orm.finance_paypal.PayPalCapture.create({
+      id: newId(), orderId, captureId, invoiceId: String(resource.invoice_id || '') || null,
+      status, amount: toMoney(parsed.amount || amountOf(resource)), currency: parsed.currency || currencyOf(resource),
+      sellerId: String(resource.seller_receivable_breakdown?.paypal_fee?.payee?.merchant_id || '') || null,
+      response: resource as any, capturedAt: status === 'SUCCEEDED' ? ts() : null, createdAt: ts(),
+    } as any).catch(() => undefined);
+    await prisma.orm.finance_paypal.PayPalOrder.where({ orderId } as any).updateAll({
+      status, captureResponse: resource as any, updatedAt: ts(), completedAt: status === 'SUCCEEDED' ? ts() : null,
+    } as any).then(() => undefined, () => undefined);
+  }
 }
 
 async function handlePayHero(prisma: Db, event: any, payload: any) {
@@ -177,6 +199,11 @@ async function handlePayHero(prisma: Db, event: any, payload: any) {
     status,
     metadata: { ...objectOf(decoded.raw), webhookEventId: event.id },
   });
+  const reference = String(decoded.externalReference || '');
+  if (reference) await prisma.orm.finance_payhero.PayHeroCollection.where({ externalReference: reference } as any).updateAll({
+    providerTransactionId: String(decoded.checkoutRequestId || '') || null,
+    status, response: objectOf(decoded.raw) as any, updatedAt: ts(), completedAt: status === 'SUCCEEDED' ? ts() : null,
+  } as any).then(() => undefined, () => undefined);
 }
 
 async function handleMpesa(prisma: Db, event: any, payload: any) {
@@ -192,6 +219,11 @@ async function handleMpesa(prisma: Db, event: any, payload: any) {
     status,
     metadata: { ...objectOf(callback.raw), webhookEventId: event.id },
   });
+  await prisma.orm.finance_daraja.DarajaStkRequest.where({ checkoutRequestId: callback.checkoutRequestId } as any).update({
+    status, resultCode: String(callback.resultCode),
+    resultDescription: String(callback.resultDesc || '') || null,
+    response: callback.raw as any, updatedAt: ts(), completedAt: ts(),
+  } as any).then(() => undefined, () => undefined).catch(() => undefined);
 }
 
 async function handleDarajaResult(prisma: Db, event: any, payload: any) {
@@ -199,10 +231,10 @@ async function handleDarajaResult(prisma: Db, event: any, payload: any) {
   if (!decoded) return;
   const ref = String(decoded.conversationId || decoded.originatorConversationId || '');
   const payout = ref
-    ? await prisma.orm.public.Payout.where({ providerReference: ref } as any).first().catch(() => null)
+    ? await prisma.orm.finance.Payout.where({ providerReference: ref } as any).first().catch(() => null)
     : null;
   if (payout) {
-    await prisma.orm.public.Payout.where({ id: payout.id }).update({
+    await prisma.orm.finance.Payout.where({ id: payout.id }).update({
       status: /success|complete/i.test(String(decoded.resultDesc)) ? 'SUCCEEDED' : 'FAILED',
       completedAt: ts(),
       updatedAt: ts(),
@@ -255,7 +287,7 @@ export async function processProviderEvent(prisma: Db, event: any): Promise<void
 
   // Never act on an unverified webhook in production.
   if (!event.signatureValid && process.env.NODE_ENV === 'production') {
-    await prisma.orm.public.ProviderEvent.where({ id: event.id }).update({
+    await prisma.orm.system.ProviderEvent.where({ id: event.id }).update({
       status: 'IGNORED', error: 'Unverified provider event ignored in production',
     } as any).catch(() => undefined);
     return;
@@ -273,7 +305,7 @@ export async function processProviderEvent(prisma: Db, event: any): Promise<void
       await handleGenericLedger(prisma, event, provider, payload);
     } else {
       // Unknown finance providers are recorded but never acted on.
-      await prisma.orm.public.ProviderEvent.where({ id: event.id }).update({
+      await prisma.orm.system.ProviderEvent.where({ id: event.id }).update({
         status: 'IGNORED', error: `No finance processor for ${provider}`,
       } as any).catch(() => undefined);
       return;
@@ -294,17 +326,39 @@ export async function processProviderEvent(prisma: Db, event: any): Promise<void
       }).catch(() => undefined);
     }
 
-    await prisma.orm.public.ProviderEvent.where({ id: event.id }).update({
+    await prisma.orm.system.ProviderEvent.where({ id: event.id }).update({
       status: 'PROCESSED', processedAt: ts(), error: null,
     } as any).catch(() => undefined);
+    const externalEventId = String(event.externalEventId || '');
+    if (externalEventId && provider === 'PAYPAL') {
+      try { await prisma.orm.finance_paypal.PayPalWebhookReceipt.where({ eventId: externalEventId } as any)
+        .updateAll({ status: 'PROCESSED', processedAt: ts(), error: null } as any); } catch { /* receipt may lack the provider event id */ }
+    } else if (externalEventId && provider === 'PAYHERO') {
+      try { await prisma.orm.finance_payhero.PayHeroCallback.where({ externalEventId } as any)
+        .updateAll({ status: 'PROCESSED', processedAt: ts(), error: null } as any); } catch { /* receipt may lack the provider event id */ }
+    } else if (externalEventId && provider === 'MPESA') {
+      try { await prisma.orm.finance_daraja.DarajaCallback.where({ externalEventId } as any)
+        .updateAll({ status: 'PROCESSED', processedAt: ts(), error: null } as any); } catch { /* receipt may lack the provider event id */ }
+    }
     await logAudit({
       action: 'finance.event.processed', entity: 'ProviderEvent', entityId: event.id,
       meta: { provider, eventType: event.eventType },
     });
   } catch (err: any) {
-    await prisma.orm.public.ProviderEvent.where({ id: event.id }).update({
+    await prisma.orm.system.ProviderEvent.where({ id: event.id }).update({
       status: 'FAILED', error: String(err?.message || err).slice(0, 1000),
     } as any).catch(() => undefined);
+    const externalEventId = String(event.externalEventId || '');
+    if (externalEventId && provider === 'PAYPAL') {
+      try { await prisma.orm.finance_paypal.PayPalWebhookReceipt.where({ eventId: externalEventId } as any)
+        .updateAll({ status: 'FAILED', error: String(err?.message || err).slice(0, 1000) } as any); } catch { /* receipt may lack the provider event id */ }
+    } else if (externalEventId && provider === 'PAYHERO') {
+      try { await prisma.orm.finance_payhero.PayHeroCallback.where({ externalEventId } as any)
+        .updateAll({ status: 'FAILED', error: String(err?.message || err).slice(0, 1000) } as any); } catch { /* receipt may lack the provider event id */ }
+    } else if (externalEventId && provider === 'MPESA') {
+      try { await prisma.orm.finance_daraja.DarajaCallback.where({ externalEventId } as any)
+        .updateAll({ status: 'FAILED', error: String(err?.message || err).slice(0, 1000) } as any); } catch { /* receipt may lack the provider event id */ }
+    }
     throw err;
   }
 }

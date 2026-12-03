@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { Db } from '../../db';
 import { newId } from '../../prisma/db';
+import { ormModel } from '../../prisma/modelNamespace';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { getSettingRow, listSettingRows, writeSettingRow } from '../services/settingRows';
 import { requireAccess } from '../middleware/roles';
@@ -73,8 +74,8 @@ export default function adminRouter(prisma: Db) {
             const take = Math.min(Math.max(Number(limit) || 50, 1), 200);
             const skip = (Math.max(Number(page) || 1, 1) - 1) * take;
 
-            let query = prisma.orm.public.AuditLog;
-            let countQuery = prisma.orm.public.AuditLog;
+            let query = prisma.orm.security.AuditLog;
+            let countQuery = prisma.orm.security.AuditLog;
             if (Object.keys(where).length > 0) {
                 query = query.where(where as any);
                 countQuery = countQuery.where(where as any);
@@ -110,13 +111,13 @@ export default function adminRouter(prisma: Db) {
     router.get('/reports/overview', requireAdmin, async (req, res) => {
         try {
             const [leads, opportunities, projects, invoices, payments, testimonials, tickets] = await Promise.all([
-                prisma.orm.public.Lead.select('id', 'status', 'stage', 'createdAt').all(),
-                prisma.orm.public.Opportunity.select('id', 'stage', 'value', 'currency', 'createdAt').all(),
-                prisma.orm.public.ClientProject.select('id', 'status', 'progress', 'createdAt', 'deliveredAt', 'completedAt').all(),
-                prisma.orm.public.Invoice.select('id', 'status', 'total', 'amountPaid', 'balanceDue', 'currency').all(),
-                prisma.orm.public.Payment.select('id', 'status', 'amount', 'currency', 'provider', 'createdAt').all(),
-                prisma.orm.public.Testimonial.select('id', 'rating', 'confirmed', 'rejected', 'createdAt').all(),
-                prisma.orm.public.SupportTicket.select('id', 'status', 'createdAt').all(),
+                prisma.orm.crm.Lead.select('id', 'status', 'stage', 'createdAt').all(),
+                prisma.orm.crm.Opportunity.select('id', 'stage', 'value', 'currency', 'createdAt').all(),
+                prisma.orm.projects.ClientProject.select('id', 'status', 'progress', 'createdAt', 'deliveredAt', 'completedAt').all(),
+                prisma.orm.crm.Invoice.select('id', 'status', 'total', 'amountPaid', 'balanceDue', 'currency').all(),
+                prisma.orm.bookings.Payment.select('id', 'status', 'amount', 'currency', 'provider', 'createdAt').all(),
+                prisma.orm.content.Testimonial.select('id', 'rating', 'confirmed', 'rejected', 'createdAt').all(),
+                prisma.orm.crm.SupportTicket.select('id', 'status', 'createdAt').all(),
             ]);
 
             const countBy = (rows: any[], key: string) =>
@@ -206,13 +207,13 @@ export default function adminRouter(prisma: Db) {
                 totalClients,
                 recentBookings
             ] = await Promise.all([
-                prisma.orm.public.Booking.aggregate((a) => ({ n: a.count() })).then((r) => r.n),
-                prisma.orm.public.Booking.where((b) => b.status.in(['SUBMITTED', 'UNDER_REVIEW'])).aggregate((a) => ({ n: a.count() })).then((r) => r.n),
-                prisma.orm.public.Service.where({ published: true }).aggregate((a) => ({ n: a.count() })).then((r) => r.n),
-                prisma.orm.public.Project.where({ published: true }).aggregate((a) => ({ n: a.count() })).then((r) => r.n),
-                prisma.orm.public.Employee.where((e) => e.acceptedAt.isNotNull()).aggregate((a) => ({ n: a.count() })).then((r) => r.n),
-                prisma.orm.public.Client.aggregate((a) => ({ n: a.count() })).then((r) => r.n),
-                prisma.orm.public.Booking
+                prisma.orm.bookings.Booking.aggregate((a) => ({ n: a.count() })).then((r) => r.n),
+                prisma.orm.bookings.Booking.where((b) => b.status.in(['SUBMITTED', 'UNDER_REVIEW'])).aggregate((a) => ({ n: a.count() })).then((r) => r.n),
+                prisma.orm.content.Service.where({ published: true }).aggregate((a) => ({ n: a.count() })).then((r) => r.n),
+                prisma.orm.projects.Project.where({ published: true }).aggregate((a) => ({ n: a.count() })).then((r) => r.n),
+                prisma.orm.identity.Employee.where((e) => e.acceptedAt.isNotNull()).aggregate((a) => ({ n: a.count() })).then((r) => r.n),
+                prisma.orm.core.Client.aggregate((a) => ({ n: a.count() })).then((r) => r.n),
+                prisma.orm.bookings.Booking
                     .orderBy((b) => b.createdAt.desc())
                     .limit(5)
                     .include('client', (c) => c.select('name', 'email'))
@@ -251,7 +252,7 @@ export default function adminRouter(prisma: Db) {
         if (!opts.fresh && execCache && Date.now() - execCache.at < EXEC_CACHE_MS) return execCache;
         if (execInflight) return execInflight;
         execInflight = (async () => {
-            const db = prisma.orm.public as any;
+            const db = new Proxy({}, { get: (_target, model) => ormModel(prisma, String(model)) }) as any;
             const tasks: [string, () => Promise<any>][] = [
                 ['payments', () => db.Payment.select('id', 'status', 'amount', 'currency', 'bookingId', 'clientId', 'createdAt').all()],
                 ['clients', () => db.Client.select('id', 'name', 'email', 'createdAt').all()],
@@ -439,8 +440,8 @@ export default function adminRouter(prisma: Db) {
 
             const [bookings, total] = await Promise.all([
                 (status
-                    ? prisma.orm.public.Booking.where((b) => b.status.eq(status as any))
-                    : prisma.orm.public.Booking)
+                    ? prisma.orm.bookings.Booking.where((b) => b.status.eq(status as any))
+                    : prisma.orm.bookings.Booking)
                     .orderBy((b) => b.createdAt.desc())
                     .offset(skip)
                     .limit(Number(limit))
@@ -450,8 +451,8 @@ export default function adminRouter(prisma: Db) {
                     .include('payments', (p) => p.orderBy((p2) => p2.createdAt.desc()))
                     .all(),
                 (status
-                    ? prisma.orm.public.Booking.where((b) => b.status.eq(status as any))
-                    : prisma.orm.public.Booking)
+                    ? prisma.orm.bookings.Booking.where((b) => b.status.eq(status as any))
+                    : prisma.orm.bookings.Booking)
                     .aggregate((a) => ({ n: a.count() })).then((r) => r.n),
             ]);
 
@@ -463,7 +464,7 @@ export default function adminRouter(prisma: Db) {
 
     router.get('/bookings/:id', requireAdminOrStaff, async (req, res) => {
         try {
-            const booking = await prisma.orm.public.Booking
+            const booking = await prisma.orm.bookings.Booking
                 .where({ id: req.params.id })
                 .include('client')
                 .include('assignedTo', (a) => a.select('id', 'firstName', 'lastName', 'email'))
@@ -481,7 +482,7 @@ export default function adminRouter(prisma: Db) {
     // ========== STAFF/EMPLOYEES MANAGEMENT ==========
     router.get('/employees', requireAdmin, async (req, res) => {
         try {
-            const employees = await prisma.orm.public.Employee
+            const employees = await prisma.orm.identity.Employee
                 .select('id', 'firstName', 'lastName', 'email', 'phone', 'role', 'bio', 'avatarUrl', 'username', 'publicTitle', 'departmentId', 'positionId', 'acceptedAt', 'createdAt')
                 .orderBy((e) => e.createdAt.desc())
                 .all();
@@ -497,7 +498,7 @@ export default function adminRouter(prisma: Db) {
             return res.status(400).json({ error: 'Validation failed', details: parsed.error.issues });
         }
         try {
-            const target = await prisma.orm.public.Employee.where({ id: req.params.id }).first();
+            const target = await prisma.orm.identity.Employee.where({ id: req.params.id }).first();
             if (!target) return res.status(404).json({ error: 'Employee not found' });
             // Only SUPER_ADMIN may change roles, and never their own role (lockout risk).
             if (parsed.data.role !== undefined) {
@@ -517,7 +518,7 @@ export default function adminRouter(prisma: Db) {
             for (const [key, value] of Object.entries(parsed.data)) {
                 if (value !== undefined) patch[key] = value;
             }
-            const updated = await prisma.orm.public.Employee.where({ id: req.params.id }).update(patch as any);
+            const updated = await prisma.orm.identity.Employee.where({ id: req.params.id }).update(patch as any);
             const employee = {
                 id: (updated as any)?.id ?? target.id,
                 firstName: (updated as any)?.firstName ?? (target as any).firstName,
@@ -583,7 +584,7 @@ export default function adminRouter(prisma: Db) {
     router.post('/bookings/:id/notes', requireAdminOrStaff, async (req, res) => {
         try {
             const { text } = req.body;
-            const note = await prisma.orm.public.Note.create({
+            const note = await prisma.orm.content.Note.create({
                 id: newId(),
                 bookingId: req.params.id,
                 authorId: req.user?.sub ?? null,

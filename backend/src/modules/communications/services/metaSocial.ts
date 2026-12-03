@@ -99,8 +99,8 @@ export function verifyMetaVerifyToken(token: string | undefined): boolean {
 
 async function resolveConnection(prisma: Db, network: MetaNetwork, connectionId?: string | null) {
   const connection = connectionId
-    ? await prisma.orm.public.ProviderConnection.where({ id: connectionId } as any).first().catch(() => null) as any
-    : await prisma.orm.public.ProviderConnection
+    ? await prisma.orm.system.ProviderConnection.where({ id: connectionId } as any).first().catch(() => null) as any
+    : await prisma.orm.system.ProviderConnection
       .where({ domain: 'COMMUNICATIONS', provider: network } as any).first().catch(() => null) as any;
   if (!connection) throw new ProviderConfigurationError(`No ${network} provider connection found`);
   return connection;
@@ -109,17 +109,17 @@ async function resolveConnection(prisma: Db, network: MetaNetwork, connectionId?
 export async function resolveMetaAccount(prisma: Db, connection: any, pageId: string | null) {
   let account: any = null;
   if (pageId) {
-    account = await prisma.orm.public.CommunicationAccount
+    account = await prisma.orm.communications.CommunicationAccount
       .where({ provider: connection.provider, externalId: pageId } as any).first().catch(() => null) as any;
   }
-  if (!account) account = await prisma.orm.public.CommunicationAccount.where({ connectionId: connection.id } as any).first().catch(() => null) as any;
+  if (!account) account = await prisma.orm.communications.CommunicationAccount.where({ connectionId: connection.id } as any).first().catch(() => null) as any;
   if (!account) {
-    account = await prisma.orm.public.CommunicationAccount.create({
+    account = await prisma.orm.communications.CommunicationAccount.create({
       id: newId(), connectionId: connection.id, channel: connection.provider, provider: connection.provider,
       name: `${connection.provider} page`, externalId: pageId, address: pageId, status: 'ACTIVE',
       capabilities: {} as any, config: {} as any, createdById: connection.createdById ?? null,
       createdAt: ts(), updatedAt: ts(),
-    } as any).catch(async () => prisma.orm.public.CommunicationAccount
+    } as any).catch(async () => prisma.orm.communications.CommunicationAccount
       .where({ connectionId: connection.id } as any).first() as any);
   }
   return account;
@@ -134,6 +134,36 @@ export async function processMetaWebhook(prisma: Db, payload: any, network: Meta
   let stored = 0;
   for (const item of items) {
     const account = await resolveMetaAccount(prisma, connection, item.pageId);
+    const externalAccountId = String(item.pageId || connection.externalAccountId || 'unknown');
+    let normalizedAccountId: string;
+    if (network === 'META_INSTAGRAM') {
+      let normalized = await prisma.orm.communications_meta.MetaInstagramAccount
+        .where({ connectionId: connection.id, externalAccountId } as any).first().catch(() => null) as any;
+      if (!normalized) normalized = await prisma.orm.communications_meta.MetaInstagramAccount.create({
+        id: newId(), connectionId: connection.id, externalAccountId, linkedFacebookPageId: null,
+        username: externalAccountId, name: null, status: 'ACTIVE', createdAt: ts(), updatedAt: ts(),
+      } as any);
+      normalizedAccountId = normalized.id;
+    } else {
+      let normalized = await prisma.orm.communications_meta.MetaFacebookPage
+        .where({ connectionId: connection.id, externalPageId: externalAccountId } as any).first().catch(() => null) as any;
+      if (!normalized) normalized = await prisma.orm.communications_meta.MetaFacebookPage.create({
+        id: newId(), connectionId: connection.id, externalPageId: externalAccountId,
+        name: String(account.name || externalAccountId), category: null, status: 'ACTIVE', createdAt: ts(), updatedAt: ts(),
+      } as any);
+      normalizedAccountId = normalized.id;
+    }
+    if (item.kind === 'message' && item.providerMessageId) {
+      const externalMessageId = `${item.kind}:${item.providerMessageId}`;
+      const known = await prisma.orm.communications_meta.MetaDirectMessage
+        .where({ accountId: normalizedAccountId, externalMessageId } as any).first().catch(() => null);
+      if (!known) await prisma.orm.communications_meta.MetaDirectMessage.create({
+        id: newId(), connectionId: connection.id, network, accountId: normalizedAccountId,
+        externalMessageId, recipientId: String(item.fromId || ''), direction: 'INBOUND',
+        textBody: item.text ?? null, status: 'RECEIVED',
+        sentAt: item.timestamp ? ts(item.timestamp) : null, createdAt: ts(),
+      } as any);
+    }
     const result = await ingestInboundMessage(prisma, {
       accountId: account.id,
       channel: network,
@@ -181,7 +211,7 @@ async function graphPost(url: string, token: string, payload: unknown, prisma: D
   }
   const json: any = await response.json().catch(() => ({}));
   if (!response.ok || json?.error) {
-    await prisma.orm.public.CommunicationAccount.where({ connectionId }).updateAll({
+    await prisma.orm.communications.CommunicationAccount.where({ connectionId }).updateAll({
       lastError: `${description} failed (HTTP ${response.status})`, updatedAt: ts(),
     } as any).then(() => undefined, () => undefined);
     // Error payloads can echo request context; keep only the status.

@@ -13,7 +13,7 @@ const withAuthor = (query: any) => query
  */
 export const blogService = {
     async create(data: any, user: any) {
-        const p = await prisma.orm.public.BlogPost.create({
+        const p = await prisma.orm.content.BlogPost.create({
             id: newId(),
             updatedAt: ts(),
             title: data.title,
@@ -41,14 +41,14 @@ export const blogService = {
         return p;
     },
     async list(options: any = {}) {
-        let query: any = prisma.orm.public.BlogPost;
+        let query: any = prisma.orm.content.BlogPost;
         if (options.where && Object.keys(options.where).length > 0) query = query.where(options.where);
         return withAuthor(query)
             .orderBy((p: any) => p.createdAt.desc())
             .all();
     },
     async get(identifier: string, options: any = {}) {
-        let query: any = prisma.orm.public.BlogPost;
+        let query: any = prisma.orm.content.BlogPost;
         if (options.where && Object.keys(options.where).length > 0) query = query.where(options.where);
         query = query.where((p: any) => or(p.id.eq(identifier), p.slug.eq(identifier)));
         return withAuthor(query).first();
@@ -60,12 +60,12 @@ export const blogService = {
             if (k === 'visibleUntil') payload.visibleUntil = v ? ts(v as any) : null;
             else payload[k] = v;
         }
-        const p = await prisma.orm.public.BlogPost.where({ id }).update(payload);
+        const p = await prisma.orm.content.BlogPost.where({ id }).update(payload);
         await logAudit({ action: 'update_blog', entity: 'BlogPost', entityId: id, actorId: user?.sub || null, actorRole: user?.role || null });
         return p ?? null;
     },
     async delete(id: string, user: any) {
-        await prisma.orm.public.BlogPost.where({ id }).delete();
+        await prisma.orm.content.BlogPost.where({ id }).delete();
         await logAudit({ action: 'delete_blog', entity: 'BlogPost', entityId: id, actorId: user?.sub || null, actorRole: user?.role || null });
     },
 };

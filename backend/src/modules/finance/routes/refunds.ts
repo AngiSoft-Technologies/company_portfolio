@@ -39,14 +39,14 @@ export default function financeRefundsRouter(prisma: Db) {
     if (req.query.provider) filters.provider = normalizeProvider(req.query.provider);
     if (req.query.status) filters.status = String(req.query.status).toUpperCase();
     if (req.query.paymentId) filters.paymentId = String(req.query.paymentId);
-    const refunds = await allRows(prisma.orm.public.Refund.where(filters as any).orderBy((r: any) => r.createdAt.desc()).limit(200).all());
+    const refunds = await allRows(prisma.orm.finance.Refund.where(filters as any).orderBy((r: any) => r.createdAt.desc()).limit(200).all());
     return res.json({ refunds });
   }));
 
   router.post(['/', '/refunds'], requireAccess('finance.payments.refund', MANAGE_ROLES), requireRecentMfa, route(async (req: AuthRequest, res) => {
     const body = refundSchema.parse(req.body);
     const payment = body.paymentId || body.externalRef
-      ? await prisma.orm.public.Payment
+      ? await prisma.orm.bookings.Payment
         .where(body.paymentId ? ({ id: body.paymentId } as any) : ({ providerId: body.externalRef } as any))
         .first()
         .catch(() => null)
@@ -108,7 +108,7 @@ export default function financeRefundsRouter(prisma: Db) {
         },
       });
     } catch (err: any) {
-      const failed = await prisma.orm.public.Refund.create({
+      const failed = await prisma.orm.finance.Refund.create({
         id: newId(),
         paymentId: payment?.id ?? null,
         provider: selection.provider,
@@ -131,7 +131,7 @@ export default function financeRefundsRouter(prisma: Db) {
     }
 
     const externalRef = String(result?.id || result?.refundId || reference);
-    const refund = await prisma.orm.public.Refund.create({
+    const refund = await prisma.orm.finance.Refund.create({
       id: newId(),
       paymentId: payment?.id ?? null,
       provider: selection.provider,

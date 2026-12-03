@@ -20,7 +20,7 @@ export default function productInquiriesRouter(prisma: Db = db) {
     const router = Router();
 
     router.get('/admin', requireAuth, requireAccess('product_inquiries.view', ['ADMIN', 'MARKETING', 'SALES']), async (_req: AuthRequest, res) => {
-        const inquiries = await prisma.orm.public.ProductInquiry
+        const inquiries = await prisma.orm.crm.ProductInquiry
             .include('product', (p: any) => p.select('name', 'slug'))
             .orderBy((i: any) => i.createdAt.desc())
             .all();
@@ -30,7 +30,7 @@ export default function productInquiriesRouter(prisma: Db = db) {
     router.post('/', publicFormLimiter, async (req, res) => {
         const parsed = createSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const inquiry = await prisma.orm.public.ProductInquiry.create({
+        const inquiry = await prisma.orm.crm.ProductInquiry.create({
             id: newId(),
             updatedAt: ts(),
             productId: parsed.data.productId,
@@ -48,7 +48,7 @@ export default function productInquiriesRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const payload: any = {};
         for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) payload[k] = v;
-        const inquiry = await prisma.orm.public.ProductInquiry.where({ id: req.params.id }).update(payload);
+        const inquiry = await prisma.orm.crm.ProductInquiry.where({ id: req.params.id }).update(payload);
         res.json(inquiry);
     });
 

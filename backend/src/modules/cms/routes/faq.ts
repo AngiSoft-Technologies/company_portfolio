@@ -19,7 +19,7 @@ export default function faqRouter(prisma: Db) {
     // ─── Public: List published FAQs ────────────────────────────────
     router.get('/', async (req, res) => {
         try {
-            const faqs = await prisma.orm.public.Faq
+            const faqs = await prisma.orm.content.Faq
                 .where({ published: true })
                 .orderBy([(f: any) => f.category.asc(), (f: any) => f.order.asc()])
                 .all();
@@ -32,7 +32,7 @@ export default function faqRouter(prisma: Db) {
     // ─── Admin: List all FAQs (including unpublished) ───────────────
     router.get('/all', requireAuth, requireAccess('faqs.view', ['ADMIN', 'MARKETING', 'CONTENT_CREATOR', 'BLOG_MANAGER']), async (_req: any, res) => {
         try {
-            const faqs = await prisma.orm.public.Faq
+            const faqs = await prisma.orm.content.Faq
                 .orderBy([(f: any) => f.category.asc(), (f: any) => f.order.asc()])
                 .all();
             res.json(faqs);
@@ -47,7 +47,7 @@ export default function faqRouter(prisma: Db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
 
         try {
-            const faq = await prisma.orm.public.Faq.create({
+            const faq = await prisma.orm.content.Faq.create({
                 id: newId(),
                 updatedAt: ts(),
                 question: parsed.data.question,
@@ -70,7 +70,7 @@ export default function faqRouter(prisma: Db) {
         try {
             const payload: any = {};
             for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) payload[k] = v;
-            const faq = await prisma.orm.public.Faq.where({ id: req.params.id }).update(payload);
+            const faq = await prisma.orm.content.Faq.where({ id: req.params.id }).update(payload);
             if (!faq) return res.status(404).json({ error: 'FAQ not found' });
             res.json(faq);
         } catch (err: any) {
@@ -81,7 +81,7 @@ export default function faqRouter(prisma: Db) {
     // ─── Admin: Delete FAQ ──────────────────────────────────────────
     router.delete('/:id', requireAuth, requireAccess('faqs.delete', ['ADMIN']), async (req: any, res) => {
         try {
-            const deleted = await prisma.orm.public.Faq.where({ id: req.params.id }).delete();
+            const deleted = await prisma.orm.content.Faq.where({ id: req.params.id }).delete();
             if (!deleted) return res.status(404).json({ error: 'FAQ not found' });
             res.json({ ok: true });
         } catch (err: any) {

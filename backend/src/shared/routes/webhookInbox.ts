@@ -101,7 +101,7 @@ export default function webhookInboxRouter(prisma: Db) {
       const status = req.query.status ? String(req.query.status).toUpperCase() : null;
       const eventType = req.query.eventType ? String(req.query.eventType) : null;
 
-      const rows = await prisma.orm.public.ProviderEvent
+      const rows = await prisma.orm.system.ProviderEvent
         .orderBy((e: any) => e.createdAt.desc())
         .limit(limit * 3)
         .all()

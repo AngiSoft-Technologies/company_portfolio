@@ -16,6 +16,7 @@
     "config:seed": "ts-node scripts/seed-runtime-config.ts",
     "permissions:seed-sql": "ts-node --transpile-only scripts/generate-permission-seed-sql.ts",
     "verify:prod": "node scripts/verify-production-checklist.mjs",
+    "db:inventory": "node scripts/inventory-database-catalog.mjs",
     "verify:realtime": "node scripts/verify-vercel-realtime.cjs",
     "verify:deployed-realtime": "node scripts/verify-deployed-realtime.cjs",
     "admin:consolidate": "ts-node --transpile-only scripts/consolidate-admin-account.ts",
@@ -26,7 +27,8 @@
     "test": "vitest",
     "test:mocked": "TEST_DATABASE_URL='postgresql://dummy:dummy@127.0.0.1:5432/dummy?sslmode=disable' vitest run --exclude test/integration.spec.ts",
     "seed:showcase": "ts-node prisma/seed-showcase.ts",
-    "build:vercel": "esbuild vercel-entry.ts --bundle --platform=node --format=esm --target=node24 --packages=external --banner:js=\"import { createRequire as __vcr } from 'node:module'; const require = __vcr(import.meta.url);\" --outfile=api/index.mjs && esbuild vercel-socket.ts --bundle --platform=node --format=esm --target=node24 --packages=external --banner:js=\"import { createRequire as __vcr } from 'node:module'; const require = __vcr(import.meta.url);\" --outfile=api/socket-io.mjs && mkdir -p api/cron && esbuild vercel-agent-sweep.ts --bundle --platform=node --format=esm --target=node24 --packages=external --banner:js=\"import { createRequire as __vcr } from 'node:module'; const require = __vcr(import.meta.url);\" --outfile=api/cron/agent-sweep.mjs"
+    "build:vercel": "esbuild vercel-entry.ts --bundle --platform=node --format=esm --target=node24 --packages=external --banner:js=\"import { createRequire as __vcr } from 'node:module'; const require = __vcr(import.meta.url);\" --outfile=api/index.mjs && esbuild vercel-socket.ts --bundle --platform=node --format=esm --target=node24 --packages=external --banner:js=\"import { createRequire as __vcr } from 'node:module'; const require = __vcr(import.meta.url);\" --outfile=api/socket-io.mjs && mkdir -p api/cron && esbuild vercel-agent-sweep.ts --bundle --platform=node --format=esm --target=node24 --packages=external --banner:js=\"import { createRequire as __vcr } from 'node:module'; const require = __vcr(import.meta.url);\" --outfile=api/cron/agent-sweep.mjs && npm run build:warehouse-cron",
+    "build:warehouse-cron": "mkdir -p api/cron && esbuild vercel-warehouse-refresh.ts --bundle --platform=node --format=esm --target=node24 --packages=external --banner:js='import { createRequire as __vcr } from \"node:module\"; const require = __vcr(import.meta.url);' --outfile=api/cron/warehouse-refresh.mjs"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
@@ -53,8 +55,10 @@
     "express": "^4.22.2",
     "express-rate-limit": "^8.5.2",
     "helmet": "^7.0.0",
+    "imapflow": "^2.12.2",
     "ioredis": "^5.3.2",
     "jsonwebtoken": "^9.0.2",
+    "mailparser": "^3.15.1",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.1",
     "otplib": "^12.0.1",

@@ -42,19 +42,19 @@ export default function financeReconciliationRouter(prisma: Db) {
   router.use(requireAuth);
 
   router.get(['/reconciliation/runs', '/runs', '/'], requireAccess('finance.reconciliation.view', VIEW_ROLES), route(async (_req, res) => {
-    const runs = await allRows(prisma.orm.public.ReconciliationRun.orderBy((r: any) => r.createdAt.desc()).limit(100).all());
+    const runs = await allRows(prisma.orm.finance.ReconciliationRun.orderBy((r: any) => r.createdAt.desc()).limit(100).all());
     return res.json({ runs });
   }));
 
   router.get(['/reconciliation/runs/:id/items', '/runs/:id/items', '/:id/items'], requireAccess('finance.reconciliation.view', VIEW_ROLES), route(async (req, res) => {
-    const run = await prisma.orm.public.ReconciliationRun.where({ id: req.params.id } as any).first();
+    const run = await prisma.orm.finance.ReconciliationRun.where({ id: req.params.id } as any).first();
     if (!run) return res.status(404).json({ error: 'Reconciliation run not found' });
-    const items = await allRows(prisma.orm.public.ReconciliationItem.where({ runId: run.id } as any).orderBy((i: any) => i.createdAt.desc()).all());
+    const items = await allRows(prisma.orm.finance.ReconciliationItem.where({ runId: run.id } as any).orderBy((i: any) => i.createdAt.desc()).all());
     return res.json({ run, items });
   }));
 
   router.get(['/reconciliation/runs/:id', '/runs/:id'], requireAccess('finance.reconciliation.view', VIEW_ROLES), route(async (req, res) => {
-    const run = await prisma.orm.public.ReconciliationRun.where({ id: req.params.id } as any).first();
+    const run = await prisma.orm.finance.ReconciliationRun.where({ id: req.params.id } as any).first();
     if (!run) return res.status(404).json({ error: 'Reconciliation run not found' });
     return res.json({ run });
   }));
@@ -67,7 +67,7 @@ export default function financeReconciliationRouter(prisma: Db) {
   router.get(['/reconciliation/c2b/review', '/c2b/review'], requireAccess('finance.reconciliation.view', VIEW_ROLES), route(async (req, res) => {
     const { limit } = c2bReviewSchema.parse(req.query);
     const events = await allRows(
-      prisma.orm.public.ProviderEvent
+      prisma.orm.system.ProviderEvent
         .where({ provider: 'MPESA', eventType: 'DARAJA_C2B_CONFIRMATION' } as any)
         .orderBy((e: any) => e.createdAt.desc())
         .limit(limit)
@@ -83,8 +83,8 @@ export default function financeReconciliationRouter(prisma: Db) {
     const refList = [...refs];
     const invoices: any[] = refList.length
       ? [
-          ...await allRows(prisma.orm.public.Invoice.where((i: any) => i.number.in(refList)).all()),
-          ...await allRows(prisma.orm.public.Invoice.where((i: any) => i.publicReference.in(refList)).all()),
+          ...await allRows(prisma.orm.crm.Invoice.where((i: any) => i.number.in(refList)).all()),
+          ...await allRows(prisma.orm.crm.Invoice.where((i: any) => i.publicReference.in(refList)).all()),
         ]
       : [];
 
@@ -114,14 +114,14 @@ export default function financeReconciliationRouter(prisma: Db) {
     const { limit, includeOrphans } = payheroReviewSchema.parse(req.query);
     const [events, payments] = await Promise.all([
       allRows(
-        prisma.orm.public.ProviderEvent
+        prisma.orm.system.ProviderEvent
           .where({ provider: 'PAYHERO' } as any)
           .orderBy((e: any) => e.createdAt.desc())
           .limit(limit)
           .all(),
       ),
       allRows(
-        prisma.orm.public.Payment
+        prisma.orm.bookings.Payment
           .where({ provider: 'PAYHERO' } as any)
           .orderBy((p: any) => p.createdAt.desc())
           .limit(limit)

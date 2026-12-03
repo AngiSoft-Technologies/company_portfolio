@@ -95,7 +95,7 @@ export default function blogsRouter(prisma: Db = db) {
         const parsed = updateSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
-            const existing = await prisma.orm.public.BlogPost.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.content.BlogPost.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Not found' });
 
             const canManageAll = await canReview(req);
@@ -117,7 +117,7 @@ export default function blogsRouter(prisma: Db = db) {
 
     router.delete('/:id', requireAuth, requirePermission('publications.update_own'), async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.BlogPost.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.content.BlogPost.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Not found' });
 
             const canManageAll = await canReview(req);

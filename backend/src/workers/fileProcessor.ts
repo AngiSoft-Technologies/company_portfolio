@@ -7,7 +7,7 @@ export function startFileProcessor() {
             const { fileId } = job.data;
             console.log(`📁 Processing file: ${fileId}`);
             // TODO: download file from storage, generate thumbnail, upload, update DB
-            await prisma.orm.public.File
+            await prisma.orm.storage.File
                 .where({ id: fileId })
                 .update({ metadata: { processedAt: new Date().toISOString() } as any })
                 .catch(() => null);

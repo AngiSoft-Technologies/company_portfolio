@@ -75,7 +75,7 @@ export async function logBookingEvent(
   prisma: Db | Tx,
   args: LogBookingEventArgs
 ): Promise<void> {
-  await prisma.orm.public.BookingEvent.create({
+  await prisma.orm.bookings.BookingEvent.create({
     id: newId(),
     bookingId: args.bookingId,
     _type: args.type,

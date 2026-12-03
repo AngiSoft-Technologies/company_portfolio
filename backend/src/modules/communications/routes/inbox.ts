@@ -29,7 +29,7 @@ export default function communicationsInboxRouter(prisma: Db) {
     const channel = req.query.channel ? String(req.query.channel) : undefined;
     const status = req.query.status ? String(req.query.status) : undefined;
     const accountId = req.query.accountId ? String(req.query.accountId) : undefined;
-    let query = prisma.orm.public.Conversation.orderBy((c: any) => c.lastMessageAt.desc());
+    let query = prisma.orm.communications.Conversation.orderBy((c: any) => c.lastMessageAt.desc());
     if (channel) query = query.where((c: any) => c.channel.eq(channel));
     if (status) query = query.where((c: any) => c.status.eq(status));
     if (accountId) query = query.where((c: any) => c.accountId.eq(accountId));
@@ -49,7 +49,7 @@ export default function communicationsInboxRouter(prisma: Db) {
   });
 
   router.get('/conversations/:id', requireAccess('communications.inbox.view', ['ADMIN', 'MANAGER', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
-    const conversation = await prisma.orm.public.Conversation.where({ id: req.params.id } as any)
+    const conversation = await prisma.orm.communications.Conversation.where({ id: req.params.id } as any)
       .include('account', (a: any) => a.select('id', 'name', 'channel', 'provider', 'address'))
       .include('contact', (c: any) => c.include('identities'))
       .first().catch(() => null) as any;
@@ -59,10 +59,10 @@ export default function communicationsInboxRouter(prisma: Db) {
   });
 
   router.get('/conversations/:id/messages', requireAccess('communications.inbox.view', ['ADMIN', 'MANAGER', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
-    const conversation = await prisma.orm.public.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const conversation = await prisma.orm.communications.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
     if (!(await canAccessAccount(prisma, req.user, String(conversation.accountId), 'read'))) return res.status(403).json({ error: 'Not authorized' });
-    const messages = await prisma.orm.public.ConversationMessage
+    const messages = await prisma.orm.communications.ConversationMessage
       .where({ conversationId: req.params.id } as any)
       .orderBy((m: any) => m.createdAt.asc())
       .limit(300).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
@@ -70,7 +70,7 @@ export default function communicationsInboxRouter(prisma: Db) {
   });
 
   router.get('/conversations/:id/participants', requireAccess('communications.inbox.view', ['ADMIN', 'MANAGER', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
-    const conversation = await prisma.orm.public.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const conversation = await prisma.orm.communications.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
     if (!(await canAccessAccount(prisma, req.user, String(conversation.accountId), 'read'))) return res.status(403).json({ error: 'Not authorized' });
     res.json({ participants: await listConversationParticipants(prisma, conversation.id) });
@@ -88,7 +88,7 @@ export default function communicationsInboxRouter(prisma: Db) {
   router.post('/conversations/:id/send', requireAccess('communications.inbox.respond', ['ADMIN', 'MANAGER', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
     const input = sendSchema.parse(req.body);
     try {
-      const conversation = await prisma.orm.public.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
+      const conversation = await prisma.orm.communications.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
       if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
       await assertAccountAccess(prisma, req.user, String(conversation.accountId), 'respond');
       const result = await sendConversationReply(prisma, {

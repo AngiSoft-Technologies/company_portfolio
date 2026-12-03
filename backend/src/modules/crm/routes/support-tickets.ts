@@ -32,7 +32,7 @@ export default function supportTicketsRouter(prisma: Db = db) {
         const where: any = {};
         if (status) where.status = status;
         if (assignedToMe === 'true') where.assignedToId = req.user?.sub;
-        let query: any = prisma.orm.public.SupportTicket;
+        let query: any = prisma.orm.crm.SupportTicket;
         if (Object.keys(where).length > 0) query = query.where(where);
         const tickets = await query
             .include('client', (c: any) => c.select('id', 'name', 'email'))
@@ -46,7 +46,7 @@ export default function supportTicketsRouter(prisma: Db = db) {
     });
 
     router.get('/:id', requirePermission('support_tickets.view'), async (req: AuthRequest, res) => {
-        const ticket = await prisma.orm.public.SupportTicket
+        const ticket = await prisma.orm.crm.SupportTicket
             .where({ id: req.params.id })
             .include('client', (c: any) => c.select('id', 'name', 'email'))
             .include('ticketMessages', (m: any) => m.orderBy((x: any) => x.createdAt.asc()))
@@ -59,7 +59,7 @@ export default function supportTicketsRouter(prisma: Db = db) {
     router.post('/', requirePermission('support_tickets.create'), async (req: AuthRequest, res) => {
         const parsed = createSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const ticket = await prisma.orm.public.SupportTicket
+        const ticket = await prisma.orm.crm.SupportTicket
             .include('ticketMessages')
             .create({
                 id: newId(),
@@ -81,7 +81,7 @@ export default function supportTicketsRouter(prisma: Db = db) {
         // Reopened tickets get a fresh SLA window: clear the breach marker so
         // the monitor can alert again if the new cycle also breaches.
         if (typeof payload.status === 'string' && ['open', 'in_progress', 'pending'].includes(payload.status)) {
-            const current = await prisma.orm.public.SupportTicket
+            const current = await prisma.orm.crm.SupportTicket
                 .where({ id: req.params.id })
                 .select('status')
                 .first();
@@ -89,14 +89,14 @@ export default function supportTicketsRouter(prisma: Db = db) {
                 payload.slaBreachedAt = null;
             }
         }
-        const ticket = await prisma.orm.public.SupportTicket.where({ id: req.params.id }).update(payload);
+        const ticket = await prisma.orm.crm.SupportTicket.where({ id: req.params.id }).update(payload);
         res.json(ticket);
     });
 
     router.post('/:id/messages', requirePermission('support_tickets.respond'), async (req: AuthRequest, res) => {
         const parsed = messageSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const message = await prisma.orm.public.TicketMessage.create({
+        const message = await prisma.orm.crm.TicketMessage.create({
             id: newId(),
             ticketId: req.params.id,
             authorId: req.user?.sub ?? null,

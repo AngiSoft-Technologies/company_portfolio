@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 
 /**
@@ -25,6 +26,7 @@ const store: Record<string, any[]> = {
   Candidate: [],
   Offer: [],
   Contract: [],
+  ContractTerm: [],
   SalesOrder: [],
   SalesOrderLineItem: [],
 };
@@ -71,7 +73,9 @@ function queryable(model: string) {
 const ormFacade = () => {
   const publics: Record<string, unknown> = {};
   for (const model of Object.keys(store)) publics[model] = queryable(model);
-  return { orm: { public: publics } };
+  const facade: any = { orm: nsOrm(publics) };
+  facade.transaction = async (fn: any) => fn(facade);
+  return facade;
 };
 
 vi.mock('../src/prisma/db', () => ({
@@ -264,7 +268,7 @@ describe('HR/ERP router gates', () => {
       .post('/v1/hr/contracts')
       .set(authed(RECRUITER, 'STAFF'))
       .send({ title: 'Employment contract', employeeId: 'emp_1', valueAmount: '120000.50' });
-    expect(created.status).toBe(201);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
     expect(created.body.status).toBe('draft');
     expect(created.body.valueAmount).toBe('120000.50');
 

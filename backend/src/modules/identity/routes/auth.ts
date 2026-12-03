@@ -126,20 +126,20 @@ router.post('/refresh', async (req, res) => {
     const incoming = req.cookies?.refreshToken || req.body.refreshToken;
     if (!incoming) return res.status(400).json({ error: 'Missing refresh token' });
     const incomingHash = hashToken(incoming);
-    const current = await prisma.orm.public.RefreshToken.where({ token: incomingHash }).first();
+    const current = await prisma.orm.identity.RefreshToken.where({ token: incomingHash }).first();
     if (!current || current.revoked || current.expiresAt < ts()) return res.status(401).json({ error: 'Invalid refresh token' });
-    const claimed = await prisma.orm.public.RefreshToken
+    const claimed = await prisma.orm.identity.RefreshToken
         .where((r) => and(r.id.eq(current.id), r.revoked.eq(false), r.expiresAt.gt(ts())))
         .updateAndCount({ revoked: true });
     if (claimed !== 1) return res.status(401).json({ error: 'Invalid refresh token' });
 
-    const emp = await prisma.orm.public.Employee.where({ id: current.employeeId }).first();
+    const emp = await prisma.orm.identity.Employee.where({ id: current.employeeId }).first();
     if (!emp) return res.status(401).json({ error: 'Invalid token owner' });
 
     // Sessions predating this policy must not rehydrate into a dashboard.
     const factors = await enrolledFactors(emp);
     if (factors.length === 0) {
-        await prisma.orm.public.RefreshToken.where({ employeeId: emp.id }).updateAll({ revoked: true });
+        await prisma.orm.identity.RefreshToken.where({ employeeId: emp.id }).updateAll({ revoked: true });
         res.clearCookie('refreshToken', { path: '/v1/auth' });
         const setupTicket = await createSetupTicket(emp);
         const all = availableFactors(emp);
@@ -164,7 +164,7 @@ router.post('/refresh', async (req, res) => {
 router.post('/logout', async (req, res) => {
     const incoming = req.cookies?.refreshToken || req.body.refreshToken;
     if (incoming) {
-        await prisma.orm.public.RefreshToken.where({ token: hashToken(incoming) })
+        await prisma.orm.identity.RefreshToken.where({ token: hashToken(incoming) })
             .updateAndCount({ revoked: true })
             .catch(() => { });
     }
@@ -174,7 +174,7 @@ router.post('/logout', async (req, res) => {
 
 router.post('/revoke/:employeeId', requireAuth, requireAccess('staff.suspend', ['ADMIN']), async (req, res) => {
     const { employeeId } = req.params;
-    await prisma.orm.public.RefreshToken.where({ employeeId }).updateAll({ revoked: true });
+    await prisma.orm.identity.RefreshToken.where({ employeeId }).updateAll({ revoked: true });
     await logAudit({ action: 'revoke_tokens', entity: 'Employee', entityId: employeeId, actorId: req.user?.sub || null, actorRole: req.user?.role || null });
     res.json({ ok: true });
 });
@@ -189,7 +189,7 @@ router.post('/forgot', passwordResetRequestLimiter, async (req, res) => {
     const tokenHash = hashToken(token);
     const expiry = ts(Date.now() + 1000 * 60 * 60); // 1 hour
     // Only the hash is stored; the emailed token is useless if the DB leaks.
-    await prisma.orm.public.Employee.where({ id: emp.id }).update({ resetToken: tokenHash, resetExpiry: expiry });
+    await prisma.orm.identity.Employee.where({ id: emp.id }).update({ resetToken: tokenHash, resetExpiry: expiry });
     await sendMail({
         to: email,
         subject: 'Reset your AngiSoft password',
@@ -213,7 +213,7 @@ router.post('/reset', passwordResetConfirmLimiter, async (req, res) => {
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
     const { password } = parsed.data;
     const tokenHash = hashToken(parsed.data.token);
-    const emp = await prisma.orm.public.Employee.where({ resetToken: tokenHash }).first();
+    const emp = await prisma.orm.identity.Employee.where({ resetToken: tokenHash }).first();
     if (!emp || !emp.resetExpiry || emp.resetExpiry < ts()) {
         return res.status(400).json({ error: 'Invalid or expired token' });
     }
@@ -221,7 +221,7 @@ router.post('/reset', passwordResetConfirmLimiter, async (req, res) => {
     if (!pw.ok) return res.status(400).json({ error: 'Password too weak', feedback: pw.feedback });
     const hash = await bcrypt.hash(password, 10);
     // Atomic single-use claim: concurrent resets cannot both succeed.
-    const claimed = await prisma.orm.public.Employee
+    const claimed = await prisma.orm.identity.Employee
         .where((e) => and(
             e.id.eq(emp.id),
             e.resetToken.eq(tokenHash),
@@ -229,7 +229,7 @@ router.post('/reset', passwordResetConfirmLimiter, async (req, res) => {
         ))
         .updateAndCount({ passwordHash: hash, resetToken: null, resetExpiry: null });
     if (claimed !== 1) return res.status(400).json({ error: 'Invalid or expired token' });
-    await prisma.orm.public.RefreshToken.where({ employeeId: emp.id }).deleteAndCount();
+    await prisma.orm.identity.RefreshToken.where({ employeeId: emp.id }).deleteAndCount();
     await logAudit({ action: 'reset_password', entity: 'Employee', entityId: emp.id });
     res.json({ ok: true });
 });
@@ -238,11 +238,11 @@ router.post('/reset', passwordResetConfirmLimiter, async (req, res) => {
 router.post('/2fa/enroll', requireAuth, async (req: AuthRequest, res) => {
     const userId = req.user?.sub;
     if (!userId) return res.status(401).json({ error: 'Not authorized' });
-    const emp = await prisma.orm.public.Employee.where({ id: userId }).first();
+    const emp = await prisma.orm.identity.Employee.where({ id: userId }).first();
     if (!emp) return res.status(404).json({ error: 'Unknown user' });
     const secret = generateSecret();
     const url = generateOtpAuthUrl(secret, emp.email);
-    await prisma.orm.public.Employee.where({ id: emp.id }).update({ twoFactorSecret: secret });
+    await prisma.orm.identity.Employee.where({ id: emp.id }).update({ twoFactorSecret: secret });
     res.json({ otpauth_url: url });
 });
 
@@ -250,16 +250,16 @@ router.post('/2fa/enroll', requireAuth, async (req: AuthRequest, res) => {
 router.post('/2fa/verify', requireAuth, async (req: AuthRequest, res) => {
     const { token } = req.body;
     if (!token) return res.status(400).json({ error: 'Missing token' });
-    const emp = await prisma.orm.public.Employee.where({ id: req.user?.sub as string }).first();
+    const emp = await prisma.orm.identity.Employee.where({ id: req.user?.sub as string }).first();
     if (!emp || !emp.twoFactorSecret) return res.status(400).json({ error: 'No secret enrolled' });
     const ok = verifyToken(emp.twoFactorSecret, token);
     if (!ok) return res.status(400).json({ error: 'Invalid token' });
     const backupCodes = generateBackupCodes();
     const hashed = await hashBackupCodes(backupCodes);
     // store hashed backup codes in DB and enable 2FA
-    const ops = hashed.map((h) => prisma.orm.public.TwoFactorBackupCode.create({ id: newId(), employeeId: emp.id, codeHash: h }));
+    const ops = hashed.map((h) => prisma.orm.identity.TwoFactorBackupCode.create({ id: newId(), employeeId: emp.id, codeHash: h }));
     await Promise.all(ops);
-    await prisma.orm.public.Employee.where({ id: emp.id }).update({ twoFactorEnabled: true });
+    await prisma.orm.identity.Employee.where({ id: emp.id }).update({ twoFactorEnabled: true });
     // return plain backup codes to user once (they must be saved externally)
     res.json({ ok: true, backupCodes });
 });
@@ -268,7 +268,7 @@ router.post('/2fa/verify', requireAuth, async (req: AuthRequest, res) => {
 router.get('/sessions', requireAuth, async (req, res) => {
     const userId = req.user?.sub;
     if (!userId) return res.status(401).json({ error: 'Not authorized' });
-    const sessions = await prisma.orm.public.RefreshToken
+    const sessions = await prisma.orm.identity.RefreshToken
         .where({ employeeId: userId })
         .select('id', 'createdAt', 'ip', 'userAgent', 'fingerprint', 'expiresAt', 'revoked')
         .all();
@@ -279,10 +279,10 @@ router.get('/sessions', requireAuth, async (req, res) => {
 router.post('/sessions/revoke/:id', requireAuth, async (req, res) => {
     const userId = req.user?.sub;
     const sessionId = (req.params as any).id;
-    const s = await prisma.orm.public.RefreshToken.where({ id: sessionId }).first();
+    const s = await prisma.orm.identity.RefreshToken.where({ id: sessionId }).first();
     if (!s) return res.status(404).json({ error: 'Session not found' });
     if (s.employeeId !== userId && req.user?.role !== 'ADMIN') return res.status(403).json({ error: 'Not allowed' });
-    await prisma.orm.public.RefreshToken.where({ id: sessionId }).update({ revoked: true });
+    await prisma.orm.identity.RefreshToken.where({ id: sessionId }).update({ revoked: true });
     await logAudit({ action: 'revoke_session', entity: 'RefreshToken', entityId: sessionId, actorId: userId || null, actorRole: req.user?.role || null });
     res.json({ ok: true });
 });

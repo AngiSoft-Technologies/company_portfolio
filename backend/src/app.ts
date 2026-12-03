@@ -84,6 +84,8 @@ import contactEnquiriesRouter from './modules/crm/routes/contact-enquiries';
 import industriesRouter from './modules/cms/routes/industries';
 import solutionsRouter from './modules/cms/routes/solutions';
 import rolesRouter from './modules/identity/routes/roles';
+import organizationRouter from './modules/identity/routes/organization';
+import warehouseRouter from './modules/analytics/routes/warehouse';
 import employeeProfilesRouter from './modules/identity/routes/employee-profiles';
 import aiConfigRouter from './modules/ai/routes/ai-config';
 import aiAssistRouter from './modules/ai/routes/ai-assist';
@@ -101,6 +103,7 @@ import communicationsEmailRouter from './modules/communications/routes/email';
 import communicationsGrantsRouter from './modules/communications/routes/grants';
 import communicationsInboxRouter from './modules/communications/routes/inbox';
 import communicationsOverviewRouter from './modules/communications/routes/overview';
+import communicationsProviderWorkspacesRouter from './modules/communications/routes/provider-workspaces';
 import communicationsRulesRouter from './modules/communications/routes/rules';
 import communicationsTemplatesRouter from './modules/communications/routes/templates';
 import communicationsWebhooksRouter from './modules/communications/routes/webhooks';
@@ -122,6 +125,9 @@ import {
   financeWebhooksRouter,
 } from './modules/finance';
 import financeAccountingRouter from './modules/finance/routes/accounting-slices';
+import financeProviderWorkspacesRouter from './modules/finance/routes/provider-workspaces';
+import documentTemplatesRouter from './modules/documents/routes/templates';
+import generatedDocumentsRouter from './modules/documents/routes/generated';
 import employeeEmailsRouter from './modules/identity/routes/employee-emails';
 
 dotenv.config();
@@ -429,6 +435,7 @@ app.use('/v1/admin/communications/accounts', communicationsAccountsRouter(prisma
 app.use('/v1/admin/communications/audit', communicationsAuditRouter(prisma));
 app.use('/v1/admin/communications/capabilities', communicationsCapabilitiesRouter(prisma));
 app.use('/v1/admin/communications/connections', communicationsConnectionsRouter(prisma));
+app.use('/v1/admin/communications/workspaces', communicationsProviderWorkspacesRouter(prisma));
 app.use('/v1/admin/communications/contacts', communicationsContactsRouter(prisma));
 app.use('/v1/admin/communications/email', communicationsEmailRouter(prisma));
 app.use('/v1/admin/communications/grants', communicationsGrantsRouter(prisma));
@@ -444,6 +451,9 @@ app.use('/v1/finance/accounting', financeAccountingRouter(prisma));
 // `/:id` compatibility path; mounting them all at the common prefix caused
 // the accounts router to treat `/payouts`, `/refunds`, etc. as account IDs.
 app.use('/v1/admin/finance/overview', financeOverviewRouter(prisma));
+app.use('/v1/admin/finance/providers', financeProviderWorkspacesRouter(prisma));
+app.use('/v1/admin/documents/templates', documentTemplatesRouter(prisma));
+app.use('/v1/admin/documents', generatedDocumentsRouter(prisma));
 app.use('/v1/admin/finance/accounts', financeAccountsRouter(prisma));
 app.use('/v1/admin/finance/audit', financeAuditRouter(prisma));
 app.use('/v1/admin/finance/beneficiaries', financeBeneficiariesRouter(prisma));
@@ -476,6 +486,8 @@ app.use('/v1/leads', leadsRouter());
 app.use('/v1/support-tickets', supportTicketsRouter());
 app.use('/v1/products', productsRouter());
 app.use('/v1/roles', rolesRouter());
+app.use('/v1/admin/organization', organizationRouter());
+app.use('/v1/admin/warehouse', warehouseRouter());
 app.use('/v1/admin', staffAccessRouter());
 app.use('/v1/employee-profiles', employeeProfilesRouter());
 app.use('/v1/careers', careersRouter());
@@ -518,7 +530,7 @@ app.use((req, res, next) => {
 app.post('/v1/admin/revoke/:employeeId', requireAuth, asyncHandler(async (req, res) => {
     if (req.user?.role !== 'ADMIN') return res.status(403).json({ error: 'Not allowed' });
     const employeeId = (req.params as any).employeeId;
-    await prisma.orm.public.RefreshToken.where((r) => r.employeeId.eq(employeeId)).delete();
+    await prisma.orm.identity.RefreshToken.where((r) => r.employeeId.eq(employeeId)).delete();
     res.json({ ok: true });
 }));
 

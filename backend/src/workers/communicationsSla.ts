@@ -10,7 +10,7 @@ const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
 
 export async function sweepCommunicationsSla(): Promise<number> {
   const now = ts();
-  const conversations = await prisma.orm.public.Conversation
+  const conversations = await prisma.orm.communications.Conversation
     .where((c: any) => c.slaBreachedAt.isNull())
     .where((c: any) => c.slaDueAt.lt(now))
     .limit(200)
@@ -19,7 +19,7 @@ export async function sweepCommunicationsSla(): Promise<number> {
   let flagged = 0;
   for (const conversation of conversations) {
     if (String(conversation.status ?? '').toUpperCase() === 'CLOSED') continue;
-    const updated = await prisma.orm.public.Conversation
+    const updated = await prisma.orm.communications.Conversation
       .where({ id: conversation.id, slaBreachedAt: null } as any)
       .update({ slaBreachedAt: now, priority: 'HIGH', updatedAt: now } as any)
       .catch(() => null) as any;
@@ -27,7 +27,7 @@ export async function sweepCommunicationsSla(): Promise<number> {
     flagged += 1;
     const notified = new Set<string>();
     if (conversation.assigneeId) notified.add(String(conversation.assigneeId));
-    const participants = await prisma.orm.public.ConversationParticipant
+    const participants = await prisma.orm.communications.ConversationParticipant
       .where({ conversationId: conversation.id } as any).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
     for (const participant of participants) notified.add(String(participant.employeeId));
     for (const employeeId of notified) {
@@ -59,7 +59,7 @@ export async function sweepCommunicationsSla(): Promise<number> {
 export function registerCommunicationsSlaWorker() {
   return createWorker(COMMUNICATIONS_SLA_QUEUE, async (job) => {
     if (job.data?.conversationId) {
-      const conversation = await prisma.orm.public.Conversation.where({ id: String(job.data.conversationId) } as any)
+      const conversation = await prisma.orm.communications.Conversation.where({ id: String(job.data.conversationId) } as any)
         .first().catch(() => null) as any;
       if (conversation && !conversation.slaBreachedAt && tsMs(conversation.slaDueAt) <= Date.now()) {
         await sweepCommunicationsSla();

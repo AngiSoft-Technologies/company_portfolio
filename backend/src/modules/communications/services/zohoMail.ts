@@ -12,7 +12,6 @@ import { newId, ts, tsMs } from '../../../prisma/db';
 import { getConfig } from '../../../shared/services/runtimeConfig';
 import { assertCapability } from './capabilities';
 import { ProviderConfigurationError, readProviderSecret, storeProviderSecret } from './providerSecrets';
-import { upsertConversation, upsertMessage, ingestInboundMessage } from './conversations';
 
 const DEFAULT_SCOPES = [
   'ZohoMail.accounts.READ',
@@ -86,7 +85,7 @@ async function requestToken(params: Record<string, string>) {
 /** Exchange an authorization code and persist the refresh/access tokens encrypted. */
 export async function exchangeZohoCode(prisma: Db, input: { connectionId: string; code: string; actorId?: string | null }) {
   if (!input.code) throw new ProviderConfigurationError('Zoho authorization code is missing');
-  const connection = await prisma.orm.public.ProviderConnection.where({ id: input.connectionId } as any).first().catch(() => null) as any;
+  const connection = await prisma.orm.system.ProviderConnection.where({ id: input.connectionId } as any).first().catch(() => null) as any;
   if (!connection) throw new ProviderConfigurationError('Provider connection not found');
   const redirectUri = connection.config?.zohoRedirectUri ? String(connection.config.zohoRedirectUri) : requiredConfig('ZOHO_REDIRECT_URI');
   const token = await requestToken({
@@ -98,7 +97,7 @@ export async function exchangeZohoCode(prisma: Db, input: { connectionId: string
   if (token.refresh_token) {
     await storeProviderSecret(prisma, { connectionId: connection.id, kind: 'OAUTH_REFRESH', value: token.refresh_token, actorId: input.actorId });
   }
-  await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
+  await prisma.orm.system.ProviderConnection.where({ id: connection.id }).update({
     status: 'CONNECTED', lastError: null, updatedAt: ts(),
     config: { ...(connection.config ?? {}), zohoScope: token.scope ?? null } as any,
   } as any).then(() => undefined, () => undefined);
@@ -120,7 +119,7 @@ export async function refreshZohoAccessToken(prisma: Db, connectionId: string, a
   if (token.refresh_token) {
     await storeProviderSecret(prisma, { connectionId, kind: 'OAUTH_REFRESH', value: token.refresh_token, actorId });
   }
-  await prisma.orm.public.ProviderConnection.where({ id: connectionId }).update({ status: 'CONNECTED', lastError: null, updatedAt: ts() } as any).then(() => undefined, () => undefined);
+  await prisma.orm.system.ProviderConnection.where({ id: connectionId }).update({ status: 'CONNECTED', lastError: null, updatedAt: ts() } as any).then(() => undefined, () => undefined);
   return token.access_token;
 }
 
@@ -132,14 +131,89 @@ export async function getZohoAccessToken(prisma: Db, connectionId: string, actor
 
 async function resolveAccount(prisma: Db, input: { connectionId?: string; accountId?: string }) {
   const account = input.accountId
-    ? await prisma.orm.public.CommunicationAccount.where({ id: input.accountId } as any).first().catch(() => null) as any
-    : await prisma.orm.public.CommunicationAccount.where({ connectionId: input.connectionId } as any).first().catch(() => null) as any;
+    ? await prisma.orm.communications.CommunicationAccount.where({ id: input.accountId } as any).first().catch(() => null) as any
+    : await prisma.orm.communications.CommunicationAccount.where({ connectionId: input.connectionId } as any).first().catch(() => null) as any;
   if (!account) throw new ProviderConfigurationError('Zoho mail account not found');
   const connectionId = String(input.connectionId || account.connectionId);
   if (String(account.connectionId) !== connectionId) throw new ProviderConfigurationError('Zoho mail account does not belong to this connection');
-  const connection = await prisma.orm.public.ProviderConnection.where({ id: connectionId } as any).first().catch(() => null) as any;
+  const connection = await prisma.orm.system.ProviderConnection.where({ id: connectionId } as any).first().catch(() => null) as any;
   if (!connection) throw new ProviderConfigurationError('Zoho provider connection not found');
   return { account, connection, connectionId };
+}
+
+/** Persist Zoho mail in its provider-owned mailbox tables, never in the generic inbox. */
+async function ensureZohoMailbox(prisma: Db, account: any, connectionId: string) {
+  const externalAccountId = String(account.externalId || account.config?.mailboxId || account.id);
+  let mailbox = await prisma.orm.communications_zoho.ZohoMailbox
+    .where({ connectionId, externalAccountId } as any).first().catch(() => null) as any;
+  const fields = {
+    mailboxType: account.config?.mailboxType === 'SHARED_GROUP' ? 'GROUP' : 'USER',
+    emailAddress: String(account.address || account.name || externalAccountId),
+    displayName: account.name ? String(account.name) : null,
+    protocol: String(account.config?.protocol || 'API').toUpperCase(),
+    status: String(account.status || 'ACTIVE'),
+    updatedAt: ts(),
+  };
+  if (mailbox) {
+    mailbox = await prisma.orm.communications_zoho.ZohoMailbox.where({ id: mailbox.id }).update(fields as any);
+  } else {
+    mailbox = await prisma.orm.communications_zoho.ZohoMailbox.create({
+      id: newId(), connectionId, externalAccountId, ...fields, lastSyncedAt: null, createdAt: ts(),
+    } as any);
+  }
+  return mailbox;
+}
+
+async function persistZohoMessage(prisma: Db, mailbox: any, input: {
+  externalMessageId: string; externalThreadId?: string | null; folderId?: string | null;
+  subject?: string | null; fromAddress?: string | null; toAddresses?: string[];
+  sentAt?: string | null; body?: string | null; attachments?: any[];
+}) {
+  const threadId = String(input.externalThreadId || input.externalMessageId);
+  let thread = await prisma.orm.communications_zoho.ZohoMailboxThread
+    .where({ mailboxId: mailbox.id, externalThreadId: threadId } as any).first().catch(() => null) as any;
+  if (!thread) {
+    thread = await prisma.orm.communications_zoho.ZohoMailboxThread.create({
+      id: newId(), mailboxId: mailbox.id, externalThreadId: threadId, subject: input.subject ?? null,
+      lastMessageAt: input.sentAt ? ts(input.sentAt) : ts(), createdAt: ts(), updatedAt: ts(),
+    } as any);
+  } else {
+    await prisma.orm.communications_zoho.ZohoMailboxThread.where({ id: thread.id }).update({
+      subject: input.subject ?? thread.subject,
+      lastMessageAt: input.sentAt ? ts(input.sentAt) : thread.lastMessageAt,
+      updatedAt: ts(),
+    } as any);
+  }
+  const folder = input.folderId
+    ? await prisma.orm.communications_zoho.ZohoMailboxFolder.where({ mailboxId: mailbox.id, externalId: input.folderId } as any).first().catch(() => null) as any
+    : null;
+  const existing = await prisma.orm.communications_zoho.ZohoMessage
+    .where({ mailboxId: mailbox.id, externalMessageId: input.externalMessageId } as any).first().catch(() => null) as any;
+  const fields = {
+    externalThreadId: threadId, folderId: folder?.id ?? null, subject: input.subject ?? null,
+    fromAddress: input.fromAddress ?? null, sentAt: input.sentAt ? ts(input.sentAt) : null,
+    receivedAt: input.sentAt ? ts(input.sentAt) : null,
+    bodyText: input.body ?? null, snippet: String(input.body ?? '').slice(0, 240),
+    hasAttachments: Boolean(input.attachments?.length), syncStatus: 'SYNCED', updatedAt: ts(),
+  };
+  const message = existing
+    ? await prisma.orm.communications_zoho.ZohoMessage.where({ id: existing.id }).update(fields as any)
+    : await prisma.orm.communications_zoho.ZohoMessage.create({
+      id: newId(), mailboxId: mailbox.id, externalMessageId: input.externalMessageId,
+      readAt: null, rawHeaders: null, createdAt: ts(), ...fields,
+    } as any);
+  if (!message) throw new Error('Zoho message persistence returned no record');
+  for (const address of input.toAddresses ?? []) {
+    const recipient = String(address).trim();
+    if (!recipient) continue;
+    const known = await prisma.orm.communications_zoho.ZohoRecipient
+      .where({ messageId: message.id, address: recipient, recipientType: 'TO' } as any).first().catch(() => null);
+    if (!known) await prisma.orm.communications_zoho.ZohoRecipient.create({
+      id: newId(), messageId: message.id, address: recipient, displayName: null,
+      recipientType: 'TO', createdAt: ts(),
+    } as any).then(() => undefined, () => undefined);
+  }
+  return { message, created: !existing };
 }
 
 function resolveMailUserId(account: any, connection: any): string {
@@ -192,10 +266,20 @@ export async function sendMail(prisma: Db, input: {
   });
   const json: any = await response.json().catch(() => ({}));
   if (!response.ok) {
-    await prisma.orm.public.CommunicationAccount.where({ id: account.id }).update({ lastError: `send failed (HTTP ${response.status})`, updatedAt: ts() } as any).then(() => undefined, () => undefined);
+    await prisma.orm.communications.CommunicationAccount.where({ id: account.id }).update({ lastError: `send failed (HTTP ${response.status})`, updatedAt: ts() } as any).then(() => undefined, () => undefined);
     throw sanitizedHttpError(response, 'Zoho Mail send failed');
   }
-  await prisma.orm.public.CommunicationAccount.where({ id: account.id }).update({ lastSyncAt: ts(), lastError: null, updatedAt: ts() } as any).then(() => undefined, () => undefined);
+  await prisma.orm.communications.CommunicationAccount.where({ id: account.id }).update({ lastSyncAt: ts(), lastError: null, updatedAt: ts() } as any).then(() => undefined, () => undefined);
+  const mailbox = await ensureZohoMailbox(prisma, account, connectionId);
+  const providerMessageId = String(json?.data?.messageId ?? json?.messageId ?? '');
+  if (providerMessageId) {
+    await persistZohoMessage(prisma, mailbox, {
+      externalMessageId: providerMessageId, externalThreadId: input.inReplyTo || providerMessageId,
+      subject: input.subject, fromAddress: String(payload.fromAddress),
+      toAddresses: [...to, ...asAddressList(input.cc), ...asAddressList(input.bcc)],
+      sentAt: new Date().toISOString(), body: input.body,
+    });
+  }
   return { id: json?.data?.messageId ?? json?.messageId ?? null, status: json?.status ?? 'SUCCESS' };
 }
 
@@ -223,7 +307,7 @@ function rowsFrom(payload: any, ...keys: string[]): any[] {
  * usable instead of leaving a CONNECTED connection with no account rows.
  */
 export async function discoverZohoMailboxes(prisma: Db, connectionId: string, actorId?: string | null) {
-  const connection = await prisma.orm.public.ProviderConnection.where({ id: connectionId } as any).first().catch(() => null) as any;
+  const connection = await prisma.orm.system.ProviderConnection.where({ id: connectionId } as any).first().catch(() => null) as any;
   if (!connection || connection.provider !== 'ZOHO_MAIL') throw new ProviderConfigurationError('Zoho Mail connection not found');
   const token = await getZohoAccessToken(prisma, connectionId, actorId);
   const accountsPayload = await zohoFetchJson(`${apiBase()}/api/accounts`, token);
@@ -234,7 +318,7 @@ export async function discoverZohoMailboxes(prisma: Db, connectionId: string, ac
     const externalId = String(mailbox.accountId ?? mailbox.id ?? '');
     const address = String(mailbox.emailAddress ?? mailbox.email ?? mailbox.accountName ?? '');
     if (!externalId || !address) continue;
-    const existing = await prisma.orm.public.CommunicationAccount
+    const existing = await prisma.orm.communications.CommunicationAccount
       .where({ connectionId, externalId } as any).first().catch(() => null) as any;
     const input = {
       name: String(mailbox.accountName ?? address), address, externalId,
@@ -243,8 +327,8 @@ export async function discoverZohoMailboxes(prisma: Db, connectionId: string, ac
       updatedAt: ts(),
     };
     const account = existing
-      ? await prisma.orm.public.CommunicationAccount.where({ id: existing.id }).update(input as any)
-      : await prisma.orm.public.CommunicationAccount.create({
+      ? await prisma.orm.communications.CommunicationAccount.where({ id: existing.id }).update(input as any)
+      : await prisma.orm.communications.CommunicationAccount.create({
           id: newId(), connectionId, channel: 'EMAIL', provider: 'ZOHO_MAIL',
           ...input, capabilities: { read: true, compose: true, sync: true } as any,
           createdById: actorId ?? connection.createdById ?? null, createdAt: ts(),
@@ -264,7 +348,7 @@ export async function discoverZohoMailboxes(prisma: Db, connectionId: string, ac
         const address = String(group.emailId ?? group.emailAddress ?? '');
         const externalId = groupId || address;
         if (!externalId || !address) continue;
-        const existing = await prisma.orm.public.CommunicationAccount
+        const existing = await prisma.orm.communications.CommunicationAccount
           .where({ connectionId, externalId } as any).first().catch(() => null) as any;
         const input = {
           name: String(group.name ?? address), address, externalId,
@@ -284,8 +368,8 @@ export async function discoverZohoMailboxes(prisma: Db, connectionId: string, ac
           updatedAt: ts(),
         };
         const account = existing
-          ? await prisma.orm.public.CommunicationAccount.where({ id: existing.id }).update(input as any)
-          : await prisma.orm.public.CommunicationAccount.create({
+          ? await prisma.orm.communications.CommunicationAccount.where({ id: existing.id }).update(input as any)
+          : await prisma.orm.communications.CommunicationAccount.create({
               id: newId(), connectionId, channel: 'EMAIL', provider: 'ZOHO_MAIL',
               ...input, capabilities: { read: true, compose: true, sync: true, shared: true } as any,
               createdById: actorId ?? connection.createdById ?? null, createdAt: ts(),
@@ -297,7 +381,7 @@ export async function discoverZohoMailboxes(prisma: Db, connectionId: string, ac
     }
   }
 
-  await prisma.orm.public.ProviderConnection.where({ id: connectionId }).update({
+  await prisma.orm.system.ProviderConnection.where({ id: connectionId }).update({
     externalAccountId: (mailboxRows[0]?.accountId ?? mailboxRows[0]?.id)
       ? String(mailboxRows[0].accountId ?? mailboxRows[0].id)
       : connection.externalAccountId,
@@ -352,13 +436,14 @@ function readableEmailBody(value: string): string {
 export async function syncMailbox(prisma: Db, connectionId: string, input: { accountId?: string; limit?: number; actorId?: string | null } = {}) {
   assertCapability('ZOHO_MAIL', 'sync_inbox');
   const { account, connection } = await resolveAccount(prisma, { connectionId, accountId: input.accountId });
+  const mailbox = await ensureZohoMailbox(prisma, account, connectionId);
   const token = await getZohoAccessToken(prisma, connectionId, input.actorId);
   const limit = Math.min(Math.max(Number(input.limit) || 50, 1), 200);
 
   if (account.config?.mailboxType === 'SHARED_GROUP') {
     const identifier = String(account.config?.mailboxIdentifier || account.address || account.externalId || '');
     if (!identifier) throw new ProviderConfigurationError('Zoho shared mailbox identifier is missing');
-    const cursorRow = await prisma.orm.public.ExternalSyncCursor
+    const cursorRow = await prisma.orm.system.ExternalSyncCursor
       .where({ connectionId, resourceType: `zoho-shared:${account.externalId}` } as any).first().catch(() => null) as any;
     const params = new URLSearchParams({ start: '0', limit: String(limit), fields: 'messageId,title,fromAddress,toAddress,summary,content,sender,timestamps,threadId,hasAttachments,group' });
     if (cursorRow?.cursor) params.set('pageToken', String(cursorRow.cursor));
@@ -394,34 +479,30 @@ export async function syncMailbox(prisma: Db, connectionId: string, input: { acc
       const readableBody = readableEmailBody(body);
       const timestamp = providerMessage.timestamps?.createdAt ?? providerMessage.createdAt ?? providerMessage.displayDate ?? raw.timestamps?.createdAt ?? raw.createdAt ?? null;
       const threadId = String(providerMessage.conversationThreadId ?? providerMessage.threadId ?? raw.threadId ?? id);
-      const conversation = await upsertConversation(prisma, {
-        accountId: account.id, channel: 'EMAIL', externalThreadId: `email:group:${threadId}`,
-        subject, sentAt: timestamp, preview: readableBody.slice(0, 200),
-      });
-      const { created } = await upsertMessage(prisma, {
-        conversationId: conversation.id, providerMessageId: id, direction: 'INBOUND',
-        senderType: 'CONTACT', senderAddress: from, bodyText: readableBody,
-        bodyRich: { type: 'zoho_shared_mailbox', raw: providerMessage, attachments: providerMessage.attachments ?? raw.attachments ?? [] } as any,
-        deliveryStatus: 'RECEIVED', sentAt: timestamp, receivedAt: timestamp,
-        metadata: { groupId: account.config?.groupId, mailboxIdentifier: identifier, to: providerMessage.toAddress ?? raw.toAddress } as any,
+      const toAddresses = asAddressList(providerMessage.toAddress ?? raw.toAddress);
+      const { created } = await persistZohoMessage(prisma, mailbox, {
+        externalMessageId: id, externalThreadId: threadId, subject, fromAddress: from,
+        toAddresses, sentAt: timestamp ? String(timestamp) : null, body: readableBody,
+        attachments: providerMessage.attachments ?? raw.attachments ?? [],
       });
       if (created) synced += 1;
     }
     const nextPageToken = payload?.data?.nextPageToken ?? payload?.nextPageToken ?? null;
     const now = ts();
     if (cursorRow) {
-      await prisma.orm.public.ExternalSyncCursor.where({ id: cursorRow.id }).update({
+      await prisma.orm.system.ExternalSyncCursor.where({ id: cursorRow.id }).update({
         cursor: nextPageToken ? String(nextPageToken) : null, lastSuccessAt: now, lastError: null, updatedAt: now,
       } as any).then(() => undefined, () => undefined);
     } else {
-      await prisma.orm.public.ExternalSyncCursor.create({
+      await prisma.orm.system.ExternalSyncCursor.create({
         id: newId(), connectionId, resourceType: `zoho-shared:${account.externalId}`,
         cursor: nextPageToken ? String(nextPageToken) : null, lastSuccessAt: now,
         lastError: null, metadata: { accountId: account.id } as any, createdAt: now, updatedAt: now,
       } as any).then(() => undefined, () => undefined);
     }
-    await prisma.orm.public.CommunicationAccount.where({ id: account.id }).update({ lastSyncAt: now, lastError: null, updatedAt: now } as any).then(() => undefined, () => undefined);
-    return { folders: 1, messages: synced, hasMore: Boolean(nextPageToken), accountId: account.id };
+    await prisma.orm.communications.CommunicationAccount.where({ id: account.id }).update({ lastSyncAt: now, lastError: null, updatedAt: now } as any).then(() => undefined, () => undefined);
+    await prisma.orm.communications_zoho.ZohoMailbox.where({ id: mailbox.id }).update({ lastSyncedAt: now, updatedAt: now } as any).then(() => undefined, () => undefined);
+    return { folders: 1, messages: synced, hasMore: Boolean(nextPageToken), accountId: account.id, mailboxId: mailbox.id };
   }
 
   const mailUserId = resolveMailUserId(account, connection);
@@ -432,7 +513,7 @@ export async function syncMailbox(prisma: Db, connectionId: string, input: { acc
     folders = rowsFrom(folderJson, 'folders');
   } catch (err) {
     const message = err instanceof Error ? err.message : 'folder fetch failed';
-    await prisma.orm.public.CommunicationAccount.where({ id: account.id }).update({ lastError: message, updatedAt: ts() } as any).then(() => undefined, () => undefined);
+    await prisma.orm.communications.CommunicationAccount.where({ id: account.id }).update({ lastError: message, updatedAt: ts() } as any).then(() => undefined, () => undefined);
     throw err;
   }
 
@@ -440,20 +521,21 @@ export async function syncMailbox(prisma: Db, connectionId: string, input: { acc
   for (const folder of folders) {
     const folderId = String(folder.folderId ?? folder.id ?? '');
     if (!folderId) continue;
-    await prisma.orm.public.EmailFolder.create({
-      id: newId(), accountId: account.id, name: String(folder.folderName ?? folder.name ?? folderId),
-      externalId: folderId, unreadCount: Number(folder.unreadCount ?? 0), createdAt: ts(), updatedAt: ts(),
+    const folderName = String(folder.folderName ?? folder.name ?? folderId);
+    const knownFolder = await prisma.orm.communications_zoho.ZohoMailboxFolder
+      .where({ mailboxId: mailbox.id, externalId: folderId } as any).first().catch(() => null) as any;
+    if (knownFolder) await prisma.orm.communications_zoho.ZohoMailboxFolder.where({ id: knownFolder.id }).update({
+      name: folderName, unreadCount: Number(folder.unreadCount ?? 0), updatedAt: ts(),
+    } as any);
+    else await prisma.orm.communications_zoho.ZohoMailboxFolder.create({
+      id: newId(), mailboxId: mailbox.id, externalId: folderId, name: folderName,
+      unreadCount: Number(folder.unreadCount ?? 0), createdAt: ts(), updatedAt: ts(),
     } as any).catch(async () => {
-      const existing = await prisma.orm.public.EmailFolder.where({ accountId: account.id, name: String(folder.folderName ?? folder.name ?? folderId) } as any).first().catch(() => null) as any;
-      if (existing) {
-        await prisma.orm.public.EmailFolder.where({ id: existing.id }).update({
-          externalId: folderId, unreadCount: Number(folder.unreadCount ?? 0), updatedAt: ts(),
-        } as any).then(() => undefined, () => undefined);
-      }
+      // Another concurrent sync inserted the same provider folder.
     });
 
     const resourceType = `zoho-mail:${account.externalId}:${folderId}`;
-    const cursorRow = await prisma.orm.public.ExternalSyncCursor
+    const cursorRow = await prisma.orm.system.ExternalSyncCursor
       .where({ connectionId, resourceType } as any).first().catch(() => null) as any;
     try {
       const backfillStart = Number(cursorRow?.metadata?.backfillStart ?? 0);
@@ -478,52 +560,13 @@ export async function syncMailbox(prisma: Db, connectionId: string, input: { acc
           // Keep the list summary when this provider account cannot expose full content.
         }
         fullBody = readableEmailBody(fullBody);
-        const conversation = await upsertConversation(prisma, {
-          accountId: account.id,
-          channel: 'EMAIL',
-          externalThreadId: `email:${message.threadId}`,
-          subject: message.subject,
-          sentAt: message.timestamp,
-          preview: fullBody.replace(/<[^>]*>/g, ' ').slice(0, 200),
+        const { created } = await persistZohoMessage(prisma, mailbox, {
+          externalMessageId: message.providerMessageId, externalThreadId: message.threadId,
+          folderId, subject: message.subject, fromAddress: message.from,
+          toAddresses: asAddressList(message.to), sentAt: message.timestamp,
+          body: fullBody, attachments: message.attachments,
         });
-        const emailThread = await prisma.orm.public.EmailThread
-          .where({ accountId: account.id, externalThreadId: message.threadId } as any).first().catch(() => null) as any;
-        if (!emailThread) {
-          await prisma.orm.public.EmailThread.create({
-            id: newId(), accountId: account.id, externalThreadId: message.threadId,
-            subject: message.subject, lastMessageAt: message.timestamp ? ts(message.timestamp) : ts(), createdAt: ts(),
-          } as any).then(() => undefined, () => undefined);
-        } else {
-          await prisma.orm.public.EmailThread.where({ id: emailThread.id }).update({
-            lastMessageAt: message.timestamp ? ts(message.timestamp) : ts(),
-          } as any).then(() => undefined, () => undefined);
-        }
-        const { message: stored, created } = await upsertMessage(prisma, {
-          conversationId: conversation.id,
-          providerMessageId: message.providerMessageId,
-          direction: 'INBOUND',
-          senderType: 'CONTACT',
-          senderAddress: message.from,
-          bodyText: fullBody,
-          bodyRich: { type: 'email', raw, content: fullBody, attachments: message.attachments } as any,
-          deliveryStatus: 'RECEIVED',
-          sentAt: message.timestamp,
-          receivedAt: message.timestamp,
-          metadata: { folderId, to: message.to, threadId: message.threadId } as any,
-        });
-        if (created) {
-          for (const attachment of message.attachments) {
-            await prisma.orm.public.EmailAttachment.create({
-              id: newId(), messageId: stored.id,
-              filename: String(attachment.name ?? attachment.fileName ?? 'attachment'),
-              mimeType: attachment.mimeType ? String(attachment.mimeType) : null,
-              size: Number(attachment.size ?? 0),
-              storageKey: attachment.attachmentId ? String(attachment.attachmentId) : null,
-              createdAt: ts(),
-            } as any).then(() => undefined, () => undefined);
-          }
-          synced += 1;
-        }
+        if (created) synced += 1;
         if (!newestCursor || (message.timestamp && tsMs(message.timestamp) > tsMs(newestCursor))) {
           newestCursor = message.timestamp || message.providerMessageId;
         }
@@ -533,11 +576,11 @@ export async function syncMailbox(prisma: Db, connectionId: string, input: { acc
       const nextBackfillStart = hasMore ? backfillStart + messages.length : 0;
       const metadata = { ...(cursorRow?.metadata ?? {}), accountId: account.id, backfillStart: nextBackfillStart, backfillComplete: !hasMore };
       if (cursorRow) {
-        await prisma.orm.public.ExternalSyncCursor.where({ id: cursorRow.id }).update({
+        await prisma.orm.system.ExternalSyncCursor.where({ id: cursorRow.id }).update({
           cursor: newestCursor, metadata: metadata as any, lastSuccessAt: now, lastError: null, updatedAt: now,
         } as any).then(() => undefined, () => undefined);
       } else {
-        await prisma.orm.public.ExternalSyncCursor.create({
+        await prisma.orm.system.ExternalSyncCursor.create({
           id: newId(), connectionId, resourceType, cursor: newestCursor,
           lastSuccessAt: now, lastError: null, metadata: metadata as any,
           createdAt: now, updatedAt: now,
@@ -545,31 +588,35 @@ export async function syncMailbox(prisma: Db, connectionId: string, input: { acc
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'message sync failed';
-      await prisma.orm.public.ExternalSyncCursor.where({ connectionId, resourceType }).updateAll({ lastError: message, updatedAt: ts() } as any).then(() => undefined, () => undefined);
-      await prisma.orm.public.CommunicationAccount.where({ id: account.id }).update({ lastError: message, updatedAt: ts() } as any).then(() => undefined, () => undefined);
+      await prisma.orm.system.ExternalSyncCursor.where({ connectionId, resourceType }).updateAll({ lastError: message, updatedAt: ts() } as any).then(() => undefined, () => undefined);
+      await prisma.orm.communications.CommunicationAccount.where({ id: account.id }).update({ lastError: message, updatedAt: ts() } as any).then(() => undefined, () => undefined);
       throw err;
     }
   }
 
-  await prisma.orm.public.ProviderConnection.where({ id: connectionId }).update({
+  await prisma.orm.system.ProviderConnection.where({ id: connectionId }).update({
     lastSyncAt: ts(), lastError: null, status: 'CONNECTED', updatedAt: ts(),
   } as any).then(() => undefined, () => undefined);
-  await prisma.orm.public.CommunicationAccount.where({ id: account.id }).update({
+  await prisma.orm.communications.CommunicationAccount.where({ id: account.id }).update({
     lastSyncAt: ts(), lastError: null, updatedAt: ts(),
   } as any).then(() => undefined, () => undefined);
-  const cursors = await prisma.orm.public.ExternalSyncCursor.where({ connectionId } as any).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
+  const cursors = await prisma.orm.system.ExternalSyncCursor.where({ connectionId } as any).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
   const hasMore = cursors.some((cursor) => String(cursor.resourceType).startsWith(`zoho-mail:${account.externalId}:`) && Number(cursor.metadata?.backfillStart ?? 0) > 0);
-  return { folders: folders.length, messages: synced, hasMore, accountId: account.id };
+  await prisma.orm.communications_zoho.ZohoMailbox.where({ id: mailbox.id }).update({ lastSyncedAt: ts(), updatedAt: ts() } as any);
+  return { folders: folders.length, messages: synced, hasMore, accountId: account.id, mailboxId: mailbox.id };
 }
 
 /** Convenience used by the webhook processor for email-shaped events. */
 export async function ingestZohoMessageEvent(prisma: Db, accountId: string, raw: ZohoMessage) {
   const message = normalizeZohoMessage(raw);
-  const account = await prisma.orm.public.CommunicationAccount.where({ id: accountId } as any).first().catch(() => null) as any;
-  return ingestInboundMessage(prisma, {
-    accountId, channel: 'EMAIL', externalThreadId: `email:${message.threadId}`,
-    providerMessageId: message.providerMessageId, sentAt: message.timestamp, subject: message.subject,
-    bodyText: message.body, senderAddress: message.from,
-    contact: message.from ? { identity: { channel: 'EMAIL', value: message.from } } : undefined,
-  }).then((result) => ({ ...result, account }));
+  const account = await prisma.orm.communications.CommunicationAccount.where({ id: accountId } as any).first().catch(() => null) as any;
+  if (!account) throw new ProviderConfigurationError('Zoho mail account not found');
+  const mailbox = await ensureZohoMailbox(prisma, account, String(account.connectionId));
+  const stored = await persistZohoMessage(prisma, mailbox, {
+    externalMessageId: message.providerMessageId, externalThreadId: message.threadId,
+    folderId: message.folderId, subject: message.subject, fromAddress: message.from,
+    toAddresses: asAddressList(message.to), sentAt: message.timestamp, body: readableEmailBody(message.body),
+    attachments: message.attachments,
+  });
+  return { ...stored, account, mailboxId: mailbox.id };
 }

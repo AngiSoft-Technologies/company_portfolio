@@ -29,7 +29,7 @@ export default function newsletterRouter(prisma: Db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
 
         const { email, name } = parsed.data;
-        const existing = await prisma.orm.public.Subscriber.where({ email }).first();
+        const existing = await prisma.orm.content.Subscriber.where({ email }).first();
 
         if (existing && existing.confirmed && !existing.unsubscribedAt) {
             return res.json({ message: 'You are already subscribed!' });
@@ -40,14 +40,14 @@ export default function newsletterRouter(prisma: Db) {
 
         if (existing) {
             // Re-subscribe or resend confirmation
-            await prisma.orm.public.Subscriber.where({ email }).update({
+            await prisma.orm.content.Subscriber.where({ email }).update({
                 confirmToken,
                 confirmed: false,
                 unsubscribedAt: null,
                 name: name || existing.name
             });
         } else {
-            await prisma.orm.public.Subscriber.create({
+            await prisma.orm.content.Subscriber.create({
                 id: newId(),
                 email,
                 name: name ?? null,
@@ -81,10 +81,10 @@ export default function newsletterRouter(prisma: Db) {
         const token = req.query.token as string;
         if (!token) return res.status(400).json({ error: 'Missing token' });
 
-        const subscriber = await prisma.orm.public.Subscriber.where({ confirmToken: token }).first();
+        const subscriber = await prisma.orm.content.Subscriber.where({ confirmToken: token }).first();
         if (!subscriber) return res.status(404).json({ error: 'Invalid or expired token' });
 
-        await prisma.orm.public.Subscriber.where({ id: subscriber.id }).update({
+        await prisma.orm.content.Subscriber.where({ id: subscriber.id }).update({
             confirmed: true,
             confirmedAt: ts(),
             confirmToken: null
@@ -98,10 +98,10 @@ export default function newsletterRouter(prisma: Db) {
         const token = req.query.token as string;
         if (!token) return res.status(400).json({ error: 'Missing token' });
 
-        const subscriber = await prisma.orm.public.Subscriber.where({ unsubToken: token }).first();
+        const subscriber = await prisma.orm.content.Subscriber.where({ unsubToken: token }).first();
         if (!subscriber) return res.status(404).json({ error: 'Invalid link' });
 
-        await prisma.orm.public.Subscriber.where({ id: subscriber.id }).update({
+        await prisma.orm.content.Subscriber.where({ id: subscriber.id }).update({
             unsubscribedAt: ts()
         });
 
@@ -110,7 +110,7 @@ export default function newsletterRouter(prisma: Db) {
 
     // ─── Admin: List subscribers ────────────────────────────────────
     router.get('/subscribers', requireAuth, requireAccess('newsletters.view', ['ADMIN', 'MARKETING']), async (req: any, res) => {
-        const subscribers = await prisma.orm.public.Subscriber
+        const subscribers = await prisma.orm.content.Subscriber
             .where({ confirmed: true })
             .where((s: any) => s.unsubscribedAt.isNull())
             .orderBy((s: any) => s.subscribedAt.desc())
@@ -126,7 +126,7 @@ export default function newsletterRouter(prisma: Db) {
         const { subject, html, text } = parsed.data;
         const frontendUrl = process.env.FRONTEND_URL || 'https://angisoft.co.ke';
 
-        const subscribers = await prisma.orm.public.Subscriber
+        const subscribers = await prisma.orm.content.Subscriber
             .where({ confirmed: true })
             .where((s: any) => s.unsubscribedAt.isNull())
             .all();

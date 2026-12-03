@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import bcrypt from 'bcrypt';
@@ -59,15 +60,13 @@ const { stores, sendMailDirect, queryable } = vi.hoisted(() => {
 
 vi.mock('../src/db', () => ({
   default: {
-    orm: {
-      public: {
-        Employee: queryable(stores.employees),
-        MfaMethod: queryable(stores.methods),
-        MfaChallenge: queryable(stores.challenges),
-        RefreshToken: queryable(stores.refreshTokens),
-        TwoFactorBackupCode: queryable(stores.backupCodes),
-      },
-    },
+    orm: nsOrm({
+      Employee: queryable(stores.employees),
+      MfaMethod: queryable(stores.methods),
+      MfaChallenge: queryable(stores.challenges),
+      RefreshToken: queryable(stores.refreshTokens),
+      TwoFactorBackupCode: queryable(stores.backupCodes),
+    }),
   },
 }));
 

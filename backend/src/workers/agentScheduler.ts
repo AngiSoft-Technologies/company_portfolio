@@ -59,7 +59,7 @@ async function sweepDueAgents(): Promise<number> {
     await ensureAgentsSeeded(prisma);
 
     const nowMs = Date.now();
-    const due = (await prisma.orm.public.Agent
+    const due = (await prisma.orm.system.Agent
         .where({ status: 'active' })
         .orderBy((a: any) => a.nextRunAt.asc())
         .limit(MAX_AGENTS_PER_SWEEP)

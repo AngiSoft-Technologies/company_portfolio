@@ -69,12 +69,12 @@ function renderItem(siteUrl: string, item: FeedItem): string {
 export async function buildCatalogFeedXml(prisma: Db = db): Promise<{ xml: string; itemCount: number }> {
   const siteUrl = String(getConfig('PUBLIC_SITE_URL') || 'https://angisoft.co.ke');
   const [packageRows, serviceRows] = await Promise.all([
-    prisma.orm.public.PricingPackage
+    prisma.orm.content.PricingPackage
       .where({ published: true })
       .include('service', (s: any) => s.select('id', 'title', 'slug', 'description', 'images', 'priceFrom', 'currency', 'published'))
       .orderBy((p: any) => p.sortOrder.asc())
       .all(),
-    prisma.orm.public.Service
+    prisma.orm.content.Service
       .where({ published: true })
       .all(),
   ]);

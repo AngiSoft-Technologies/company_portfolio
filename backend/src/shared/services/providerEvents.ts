@@ -59,9 +59,9 @@ export async function recordProviderEvent(prisma: Db, input: {
   error?: string | null;
 }) {
   const dedupeKey = providerEventDedupeKey(input.provider, input.externalEventId, { t: input.eventType, p: input.payload });
-  const existing = await prisma.orm.public.ProviderEvent.where({ dedupeKey } as any).first().catch(() => null);
+  const existing = await prisma.orm.system.ProviderEvent.where({ dedupeKey } as any).first().catch(() => null);
   if (existing) return { event: existing, deduped: true };
-  const event = await prisma.orm.public.ProviderEvent.create({
+  const event = await prisma.orm.system.ProviderEvent.create({
     id: newId(),
     connectionId: input.connectionId ?? null,
     provider: input.provider,

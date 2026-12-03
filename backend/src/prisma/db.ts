@@ -5,7 +5,7 @@
 // repo. This module is the single place the app touches the Prisma 8 façade:
 //
 //   import { db } from '../prisma/db';       // or re-exported via ../db
-//   await db.orm.public.User.where({ id }).first();
+//   await db.orm.identity.Employee.where({ id }).first();
 //
 // Never instantiate the façade per request: the module-level export owns the
 // connection pool for the process. Callers that need a fresh lifetime (scripts,

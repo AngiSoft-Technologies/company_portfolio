@@ -53,8 +53,8 @@ export default function financePayoutsRouter(prisma: Db) {
 
   router.get(['/', '/payouts'], requireAccess('finance.payouts.view', VIEW_ROLES), route(async (_req, res) => {
     const [payouts, approvals] = await Promise.all([
-      allRows(prisma.orm.public.Payout.orderBy((p: any) => p.createdAt.desc()).limit(200).all()),
-      allRows(prisma.orm.public.PayoutApproval.orderBy((a: any) => a.createdAt.desc()).limit(200).all()),
+      allRows(prisma.orm.finance.Payout.orderBy((p: any) => p.createdAt.desc()).limit(200).all()),
+      allRows(prisma.orm.finance.PayoutApproval.orderBy((a: any) => a.createdAt.desc()).limit(200).all()),
     ]);
     return res.json({ payouts, approvals });
   }));
@@ -65,7 +65,7 @@ export default function financePayoutsRouter(prisma: Db) {
     // A caller may hint a rail, but it must not override the routing policy:
     // international/non-KES payouts default to PayPal, EA payouts to local rails.
     const providerHint = body.provider ? normalizeProvider(body.provider) : undefined;
-    const existing = await prisma.orm.public.Payout.where({ reference } as any).first();
+    const existing = await prisma.orm.finance.Payout.where({ reference } as any).first();
     if (existing) return res.status(200).json({ payout: existing, reused: true });
 
     // Validate rail/capability before storing an intent we cannot execute.
@@ -81,7 +81,7 @@ export default function financePayoutsRouter(prisma: Db) {
     const requestedCurrency = body.currency.toUpperCase();
     const requestedCountry = body.country ? body.country.toUpperCase() : (requestedCurrency === 'KES' ? 'KE' : null);
 
-    const payout = await prisma.orm.public.Payout.create({
+    const payout = await prisma.orm.finance.Payout.create({
       id: newId(),
       provider,
       reference,
@@ -109,7 +109,7 @@ export default function financePayoutsRouter(prisma: Db) {
       createdAt: ts(),
       updatedAt: ts(),
     } as any);
-    const approval = await prisma.orm.public.PayoutApproval.create({
+    const approval = await prisma.orm.finance.PayoutApproval.create({
       id: newId(),
       payoutId: payout.id,
       requestedById: actor(req).actorId,
@@ -127,11 +127,11 @@ export default function financePayoutsRouter(prisma: Db) {
   }));
 
   router.post(['/payouts/:id/approve', '/:id/approve'], requireAccess('finance.payouts.approve', MANAGE_ROLES), requireRecentMfa, route(async (req: AuthRequest, res) => {
-    const payout: any = await prisma.orm.public.Payout.where({ id: req.params.id } as any).first();
+    const payout: any = await prisma.orm.finance.Payout.where({ id: req.params.id } as any).first();
     if (!payout) return res.status(404).json({ error: 'Payout not found' });
     if (payout.status !== 'PENDING_APPROVAL') return res.status(400).json({ error: 'Only pending approval payouts can be approved' });
 
-    const approvals = await allRows(prisma.orm.public.PayoutApproval.where({ payoutId: payout.id } as any).orderBy((a: any) => a.createdAt.desc()).all());
+    const approvals = await allRows(prisma.orm.finance.PayoutApproval.where({ payoutId: payout.id } as any).orderBy((a: any) => a.createdAt.desc()).all());
     const approval = approvals[0];
     if (approval && String(approval.status).toUpperCase() !== 'PENDING') {
       return res.status(400).json({ error: 'Payout approval has already been decided' });
@@ -179,12 +179,12 @@ export default function financePayoutsRouter(prisma: Db) {
       });
     } catch (err: any) {
       const updatedApproval = approval
-        ? await prisma.orm.public.PayoutApproval.where({ id: approval.id }).update({
+        ? await prisma.orm.finance.PayoutApproval.where({ id: approval.id }).update({
           status: 'REJECTED', approvedById: actor(req).actorId, decisionNote: 'Provider execution failed',
           decidedAt: ts(),
         } as any)
         : null;
-      await prisma.orm.public.Payout.where({ id: payout.id }).update({
+      await prisma.orm.finance.Payout.where({ id: payout.id }).update({
         status: 'FAILED', updatedAt: ts(),
         metadata: { ...objectOf(payout.metadata), providerError: String(err?.message || '').slice(0, 300) } as any,
       } as any);
@@ -196,7 +196,7 @@ export default function financePayoutsRouter(prisma: Db) {
     }
 
     const externalRef = providerRef(result) || payout.reference;
-    const updatedRow = await prisma.orm.public.Payout.where({ id: payout.id }).update({
+    const updatedRow = await prisma.orm.finance.Payout.where({ id: payout.id }).update({
       status: String(result?.status || 'PENDING').toUpperCase() === 'COMPLETED' ? 'SUCCEEDED' : 'PENDING',
       providerReference: externalRef,
       updatedAt: ts(),
@@ -204,10 +204,10 @@ export default function financePayoutsRouter(prisma: Db) {
     } as any);
     const updated = updatedRow ?? payout;
     const decidedApproval = approval
-      ? await prisma.orm.public.PayoutApproval.where({ id: approval.id }).update({
+      ? await prisma.orm.finance.PayoutApproval.where({ id: approval.id }).update({
         status: 'APPROVED', approvedById: actor(req).actorId, decisionNote: 'Approved and submitted to provider', decidedAt: ts(),
       } as any)
-      : await prisma.orm.public.PayoutApproval.create({
+      : await prisma.orm.finance.PayoutApproval.create({
         id: newId(), payoutId: payout.id, requestedById: payout.metadata?.requestedBy ?? null,
         approvedById: actor(req).actorId, status: 'APPROVED', decisionNote: 'Approved and submitted to provider', decidedAt: ts(), createdAt: ts(),
       } as any);
@@ -227,7 +227,7 @@ export default function financePayoutsRouter(prisma: Db) {
     let ledgerError: string | null = null;
     try {
       const account = payout.metadata?.financeAccountId
-        ? await prisma.orm.public.FinanceAccount.where({ id: String(payout.metadata.financeAccountId) } as any).first().catch(() => null)
+        ? await prisma.orm.finance.FinanceAccount.where({ id: String(payout.metadata.financeAccountId) } as any).first().catch(() => null)
         : await resolveFinanceAccount(prisma, selection.provider, externalRef);
       ledger = await postLedgerEntry(prisma, {
         provider: selection.provider,
@@ -262,16 +262,16 @@ export default function financePayoutsRouter(prisma: Db) {
   }));
 
   router.post(['/payouts/:id/reject', '/:id/reject'], requireAccess('finance.payouts.approve', MANAGE_ROLES), route(async (req: AuthRequest, res) => {
-    const payout = await prisma.orm.public.Payout.where({ id: req.params.id } as any).first();
+    const payout = await prisma.orm.finance.Payout.where({ id: req.params.id } as any).first();
     if (!payout) return res.status(404).json({ error: 'Payout not found' });
-    const updated = await prisma.orm.public.Payout.where({ id: payout.id }).update({
+    const updated = await prisma.orm.finance.Payout.where({ id: payout.id }).update({
       status: 'REJECTED', updatedAt: ts(),
       metadata: { ...objectOf(payout.metadata), rejectedBy: actor(req).actorId, rejectedAt: ts(), reason: req.body?.reason || null } as any,
     } as any);
-    const approvals = await allRows(prisma.orm.public.PayoutApproval.where({ payoutId: payout.id } as any).all());
+    const approvals = await allRows(prisma.orm.finance.PayoutApproval.where({ payoutId: payout.id } as any).all());
     const pending = approvals.find((item) => String(item.status).toUpperCase() === 'PENDING');
     const approval = pending
-      ? await prisma.orm.public.PayoutApproval.where({ id: pending.id }).update({
+      ? await prisma.orm.finance.PayoutApproval.where({ id: pending.id }).update({
         status: 'REJECTED', approvedById: actor(req).actorId, decisionNote: req.body?.reason || 'Rejected', decidedAt: ts(),
       } as any)
       : null;

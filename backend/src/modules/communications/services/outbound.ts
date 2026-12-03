@@ -5,6 +5,7 @@
  */
 
 import type { Db } from '../../../db';
+import { newId, ts } from '../../../prisma/db';
 import { logAudit } from '../../../shared/services/audit';
 import { getConfig } from '../../../shared/services/runtimeConfig';
 import { assertCapability, ProviderCapabilityError } from './capabilities';
@@ -50,7 +51,7 @@ export async function sendConversationReply(prisma: Db, input: {
   user: { sub?: string; role?: string } | undefined;
   reply: ReplyInput;
 }) {
-  const conversation = await prisma.orm.public.Conversation
+  const conversation = await prisma.orm.communications.Conversation
     .where({ id: input.conversationId } as any)
     .include('account', (a: any) => a.include('connection'))
     .include('contact', (c: any) => c.include('identities'))
@@ -84,6 +85,33 @@ export async function sendConversationReply(prisma: Db, input: {
       })
       : await sendWhatsAppText({ accessToken: token, phoneNumberId, to, body });
     providerMessageId = result?.messages?.[0]?.id ?? null;
+    const externalAccountId = String(connection.externalAccountId || account.config?.businessAccountId || 'unknown');
+    let businessAccount = await prisma.orm.communications_whatsapp.WhatsAppBusinessAccount
+      .where({ connectionId: connection.id, externalAccountId } as any).first().catch(() => null) as any;
+    if (!businessAccount) businessAccount = await prisma.orm.communications_whatsapp.WhatsAppBusinessAccount.create({
+      id: newId(), connectionId: connection.id, externalAccountId,
+      displayName: String(account.name || '') || null, status: 'ACTIVE', createdAt: ts(), updatedAt: ts(),
+    } as any);
+    const externalPhoneId = String(account.externalId || connection.externalAccountId || '');
+    let phoneNumber = await prisma.orm.communications_whatsapp.WhatsAppPhoneNumber
+      .where({ businessAccountId: businessAccount.id, externalPhoneId } as any).first().catch(() => null) as any;
+    if (!phoneNumber) phoneNumber = await prisma.orm.communications_whatsapp.WhatsAppPhoneNumber.create({
+      id: newId(), businessAccountId: businessAccount.id, externalPhoneId,
+      displayPhoneNumber: String(account.address || externalPhoneId),
+      verifiedName: String(account.name || '') || null, qualityRating: null,
+      status: 'ACTIVE', createdAt: ts(), updatedAt: ts(),
+    } as any);
+    const externalId = String(providerMessageId || '');
+    const duplicate = externalId
+      ? await prisma.orm.communications_whatsapp.WhatsAppMessage.where({ phoneNumberId: phoneNumber.id, externalMessageId: externalId } as any).first().catch(() => null)
+      : null;
+    if (!duplicate) await prisma.orm.communications_whatsapp.WhatsAppMessage.create({
+      id: newId(), phoneNumberId: phoneNumber.id, externalMessageId: externalId || null,
+      direction: 'OUTBOUND', recipient: to, messageType: sendAsTemplate ? 'TEMPLATE' : 'TEXT',
+      textBody: sendAsTemplate ? null : body, templateRevisionId: null,
+      status: 'ACCEPTED', errorCode: null, sentAt: ts(), createdById: input.user?.sub ?? null,
+      createdAt: ts(), updatedAt: ts(),
+    } as any);
   } else if (provider === 'ZOHO_MAIL') {
     const to = identityValue(conversation, 'EMAIL');
     if (!to) throw new ProviderConfigurationError('No EMAIL identity is known for this conversation');
@@ -116,6 +144,37 @@ export async function sendConversationReply(prisma: Db, input: {
         network: provider as MetaNetwork, connectionId: connection.id, recipientId, text: body, actorId: input.user?.sub,
       });
       providerMessageId = result?.messageId ?? null;
+      const isInstagram = provider === 'META_INSTAGRAM';
+      const externalAccountId = String(isInstagram
+        ? (getConfig('META_INSTAGRAM_ACCOUNT_ID') || connection.externalAccountId || '')
+        : (account.externalId || connection.externalAccountId || ''));
+      let accountId = '';
+      if (isInstagram) {
+        let normalized = await prisma.orm.communications_meta.MetaInstagramAccount.where({ connectionId: connection.id, externalAccountId } as any).first().catch(() => null) as any;
+        if (!normalized) normalized = await prisma.orm.communications_meta.MetaInstagramAccount.create({
+          id: newId(), connectionId: connection.id, externalAccountId, linkedFacebookPageId: null,
+          username: String(account.name || externalAccountId), name: String(account.name || '') || null,
+          status: 'ACTIVE', createdAt: ts(), updatedAt: ts(),
+        } as any);
+        accountId = normalized.id;
+      } else {
+        let normalized = await prisma.orm.communications_meta.MetaFacebookPage.where({ connectionId: connection.id, externalPageId: externalAccountId } as any).first().catch(() => null) as any;
+        if (!normalized) normalized = await prisma.orm.communications_meta.MetaFacebookPage.create({
+          id: newId(), connectionId: connection.id, externalPageId: externalAccountId,
+          name: String(account.name || externalAccountId), category: null, status: 'ACTIVE',
+          createdAt: ts(), updatedAt: ts(),
+        } as any);
+        accountId = normalized.id;
+      }
+      const externalId = String(providerMessageId || '');
+      const duplicate = externalId
+        ? await prisma.orm.communications_meta.MetaDirectMessage.where({ accountId, externalMessageId: externalId } as any).first().catch(() => null)
+        : null;
+      if (!duplicate) await prisma.orm.communications_meta.MetaDirectMessage.create({
+        id: newId(), connectionId: connection.id, network: provider, accountId,
+        externalMessageId: externalId || null, recipientId, direction: 'OUTBOUND', textBody: body,
+        status: 'ACCEPTED', sentAt: ts(), createdAt: ts(),
+      } as any);
     }
   } else {
     // Unknown/unsupported providers never reach a network call.
@@ -145,7 +204,7 @@ export async function sendConversationReply(prisma: Db, input: {
 
 /** Approved templates for the compose picker (only actions the provider supports). */
 export async function listApprovedTemplates(prisma: Db, opts: { channel?: string; provider?: string } = {}) {
-  const templates = await prisma.orm.public.CommunicationTemplate
+  const templates = await prisma.orm.communications.CommunicationTemplate
     .orderBy((t: any) => t.updatedAt.desc()).limit(200).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
   return templates.filter((template) => {
     if (String(template.status ?? '').toUpperCase() !== 'APPROVED') return false;
@@ -156,7 +215,7 @@ export async function listApprovedTemplates(prisma: Db, opts: { channel?: string
 }
 
 export async function listConversationParticipants(prisma: Db, conversationId: string) {
-  return prisma.orm.public.ConversationParticipant
+  return prisma.orm.communications.ConversationParticipant
     .where({ conversationId } as any).all().then((rows: any[]) => rows, () => [] as any[]) as Promise<any[]>;
 }
 

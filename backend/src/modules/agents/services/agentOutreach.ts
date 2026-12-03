@@ -47,7 +47,7 @@ export async function ownerEmail(prisma: Db): Promise<string | null> {
     if (process.env.ADMIN_EMAIL) return process.env.ADMIN_EMAIL;
     if (cachedOwnerEmail) return cachedOwnerEmail;
     try {
-        const admins = (await prisma.orm.public.Employee
+        const admins = (await prisma.orm.identity.Employee
             .orderBy((e: any) => e.createdAt.asc())
             .limit(100)
             .all()) as any[];
@@ -69,7 +69,7 @@ async function ledgerEntries(
     entityId?: string,
 ): Promise<any[]> {
     try {
-        let q: any = prisma.orm.public.AuditLog.where({ action });
+        let q: any = prisma.orm.security.AuditLog.where({ action });
         if (entity) q = q.where({ entity });
         if (entityId) q = q.where({ entityId });
         return (await q.orderBy((a: any) => a.createdAt.desc()).limit(limit).all()) ?? [];
@@ -86,7 +86,7 @@ async function recordLedger(
     meta: Record<string, unknown>
 ): Promise<void> {
     try {
-        await prisma.orm.public.AuditLog.create({
+        await prisma.orm.security.AuditLog.create({
             id: newId(),
             actorId: null,
             action,

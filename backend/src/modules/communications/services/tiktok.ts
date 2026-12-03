@@ -50,18 +50,18 @@ export async function processTiktokWebhook(prisma: Db, payload: any, opts: { con
   const events = parseTiktokWebhook(payload);
   if (!events.length) return { ignored: true as const, events: 0 };
   const connection = opts.connectionId
-    ? await prisma.orm.public.ProviderConnection.where({ id: opts.connectionId } as any).first().catch(() => null) as any
-    : await prisma.orm.public.ProviderConnection
+    ? await prisma.orm.system.ProviderConnection.where({ id: opts.connectionId } as any).first().catch(() => null) as any
+    : await prisma.orm.system.ProviderConnection
       .where({ domain: 'COMMUNICATIONS', provider: 'TIKTOK' } as any).first().catch(() => null) as any;
   if (!connection) throw new Error('TikTok webhook received but no TikTok provider connection exists');
-  let account = await prisma.orm.public.CommunicationAccount.where({ connectionId: connection.id } as any).first().catch(() => null) as any;
+  let account = await prisma.orm.communications.CommunicationAccount.where({ connectionId: connection.id } as any).first().catch(() => null) as any;
   if (!account) {
-    account = await prisma.orm.public.CommunicationAccount.create({
+    account = await prisma.orm.communications.CommunicationAccount.create({
       id: newId(), connectionId: connection.id, channel: 'TIKTOK', provider: 'TIKTOK',
       name: 'TikTok (read-only)', externalId: connection.externalAccountId,
       status: 'ACTIVE', capabilities: { read: true, external_approval_required: true } as any, config: {} as any,
       createdById: connection.createdById ?? null, createdAt: ts(), updatedAt: ts(),
-    } as any).catch(async () => prisma.orm.public.CommunicationAccount.where({ connectionId: connection.id } as any).first() as any);
+    } as any).catch(async () => prisma.orm.communications.CommunicationAccount.where({ connectionId: connection.id } as any).first() as any);
   }
   let stored = 0;
   for (const event of events) {

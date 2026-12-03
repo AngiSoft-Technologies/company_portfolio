@@ -62,33 +62,33 @@ describe.skipIf(!hasTestDatabase)('Integration: booking -> payment flow', () => 
         prisma = await loadDb();
 
         // Reset only test-owned data so seeded/live content is not damaged.
-        const testClients = await prisma.orm.public.Client
+        const testClients = await prisma.orm.core.Client
             .where((c: any) => c.email.in(TEST_CLIENT_EMAILS))
             .select('id')
             .all();
         const testClientIds = testClients.map((client: any) => client.id);
 
         // Scoped cleanup: refresh tokens belonging only to the test employees.
-        const testEmployees = await prisma.orm.public.Employee
+        const testEmployees = await prisma.orm.identity.Employee
             .where((e: any) => e.email.in(TEST_EMPLOYEE_EMAILS))
             .select('id')
             .all();
         const testEmployeeIds = testEmployees.map((e: any) => e.id);
 
         if (testEmployeeIds.length) {
-            await prisma.orm.public.RefreshToken
+            await prisma.orm.identity.RefreshToken
                 .where((t: any) => t.employeeId.in(testEmployeeIds))
                 .delete();
         }
 
         if (testClientIds.length) {
-            await prisma.orm.public.Payment
+            await prisma.orm.bookings.Payment
                 .where((p: any) => p.clientId.in(testClientIds))
                 .delete();
-            await prisma.orm.public.Booking
+            await prisma.orm.bookings.Booking
                 .where((b: any) => b.clientId.in(testClientIds))
                 .delete();
-            await prisma.orm.public.Client
+            await prisma.orm.core.Client
                 .where((c: any) => c.id.in(testClientIds))
                 .delete();
         }
@@ -144,18 +144,18 @@ describe.skipIf(!hasTestDatabase)('Integration: invite -> accept -> login', () =
         // Scoped cleanup: only the test employees' refresh tokens. Never a
         // blanket `where(t => t.id.isNotNull()).delete()` — that would wipe
         // every live session in the database.
-        const testEmployees = await prisma.orm.public.Employee
+        const testEmployees = await prisma.orm.identity.Employee
             .where((e: any) => e.email.in(TEST_EMPLOYEE_EMAILS))
             .select('id')
             .all();
         const testEmployeeIds = testEmployees.map((e: any) => e.id);
 
         if (testEmployeeIds.length) {
-            await prisma.orm.public.RefreshToken
+            await prisma.orm.identity.RefreshToken
                 .where((t: any) => t.employeeId.in(testEmployeeIds))
                 .delete();
         }
-        await prisma.orm.public.Employee
+        await prisma.orm.identity.Employee
             .where((e: any) => e.email.in(TEST_EMPLOYEE_EMAILS))
             .delete();
     });
@@ -172,7 +172,7 @@ describe.skipIf(!hasTestDatabase)('Integration: invite -> accept -> login', () =
         const invite = await request(app)
             .post('/v1/invite')
             .send({ firstName: 'John', lastName: 'Admin', email: 'john@angisoft.com' });
-        const emp = await prisma.orm.public.Employee
+        const emp = await prisma.orm.identity.Employee
             .where({ email: 'john@angisoft.com' })
             .first();
         const token = emp?.inviteToken;

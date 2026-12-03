@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -116,7 +117,7 @@ function queryable(model: string) {
 
 const publics: Record<string, unknown> = {};
 for (const model of MODELS) publics[model] = queryable(model);
-const db: any = { orm: { public: publics } };
+const db: any = { orm: nsOrm(publics) };
 
 vi.mock('../src/prisma/db', () => ({
   ts: (value?: any) => (typeof value === 'string' ? value : new Date(value ?? Date.now()).toISOString()),

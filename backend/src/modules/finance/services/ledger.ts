@@ -99,13 +99,13 @@ export async function resolveFinanceAccount(
   const key = normalizeProvider(provider);
   try {
     if (externalRef) {
-      const byExternal = await prisma.orm.public.FinanceAccount
+      const byExternal = await prisma.orm.finance.FinanceAccount
         .where({ provider: key as any, externalId: String(externalRef) } as any)
         .first()
         .catch(() => null);
       if (byExternal) return byExternal;
     }
-    return await prisma.orm.public.FinanceAccount
+    return await prisma.orm.finance.FinanceAccount
       .where({ provider: key as any, status: 'ACTIVE' } as any)
       .orderBy((a: any) => a.createdAt.asc())
       .first()
@@ -143,7 +143,7 @@ export async function recordLedgerFailure(prisma: Db, input: {
 }): Promise<string | null> {
   const safeMessage = redact(String(input.error instanceof Error ? input.error.message : (input.error || input.message)).slice(0, 1000));
   try {
-    const run = await prisma.orm.public.ReconciliationRun.create({
+    const run = await prisma.orm.finance.ReconciliationRun.create({
       id: newId(),
       provider: normalizeProvider(input.provider),
       financeAccountId: null,
@@ -156,7 +156,7 @@ export async function recordLedgerFailure(prisma: Db, input: {
       createdAt: ts(),
       completedAt: ts(),
     } as any);
-    const item = await prisma.orm.public.ReconciliationItem.create({
+    const item = await prisma.orm.finance.ReconciliationItem.create({
       id: newId(),
       runId: run.id,
       type: 'LEDGER_POST_FAILURE',
@@ -208,7 +208,7 @@ export async function postLedgerEntry(prisma: Db, input: PostLedgerEntryInput): 
 
   try {
     const existingEvent = input.providerEventId
-      ? await prisma.orm.public.ProviderEvent.where({ id: input.providerEventId } as any).first().catch(() => null)
+      ? await prisma.orm.system.ProviderEvent.where({ id: input.providerEventId } as any).first().catch(() => null)
       : null;
     const event = existingEvent || (await recordProviderEvent(prisma, {
       connectionId: input.connectionId ?? null,
@@ -232,12 +232,12 @@ export async function postLedgerEntry(prisma: Db, input: PostLedgerEntryInput): 
     })).event;
 
     return await withLedgerLock(prisma, `ledger:${dedupeKey}`, async (tx) => {
-      const existing = await tx.orm.public.LedgerEntry
+      const existing = await tx.orm.finance.LedgerEntry
         .where({ providerEventId: event.id } as any)
         .first()
         .catch(() => null);
       if (existing) {
-        const existingTransaction = await tx.orm.public.FinanceTransaction
+        const existingTransaction = await tx.orm.finance.FinanceTransaction
           .where({ providerEventId: event.id, transactionType: String(input.entryType).toUpperCase() } as any)
           .first()
           .catch(() => null);
@@ -251,10 +251,10 @@ export async function postLedgerEntry(prisma: Db, input: PostLedgerEntryInput): 
       }
 
       const account = input.financeAccountId
-        ? await tx.orm.public.FinanceAccount.where({ id: input.financeAccountId } as any).first().catch(() => null)
+        ? await tx.orm.finance.FinanceAccount.where({ id: input.financeAccountId } as any).first().catch(() => null)
         : null;
 
-      const ledgerEntry = await tx.orm.public.LedgerEntry.create({
+      const ledgerEntry = await tx.orm.finance.LedgerEntry.create({
         id: newId(),
         financeAccountId: account?.id ?? input.financeAccountId ?? null,
         provider,
@@ -275,12 +275,12 @@ export async function postLedgerEntry(prisma: Db, input: PostLedgerEntryInput): 
       } as any);
 
       let financeTransaction: any = null;
-      const existingTransaction = await tx.orm.public.FinanceTransaction
+      const existingTransaction = await tx.orm.finance.FinanceTransaction
         .where({ providerEventId: event.id, transactionType: String(input.entryType).toUpperCase() } as any)
         .first()
         .catch(() => null);
       if (!existingTransaction) {
-        financeTransaction = await tx.orm.public.FinanceTransaction.create({
+        financeTransaction = await tx.orm.finance.FinanceTransaction.create({
           id: newId(),
           provider,
           externalRef: input.externalRef ?? null,

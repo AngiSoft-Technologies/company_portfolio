@@ -64,6 +64,8 @@ export type PermissionGroup =
     | 'AI Workforce'
     | 'Communications'
     | 'Finance'
+    | 'Documents'
+    | 'Organization'
     | 'Administration';
 
 export type PermissionRisk = 'LOW' | 'MEDIUM' | 'HIGH';
@@ -306,6 +308,7 @@ export const PERMISSIONS: PermissionDefinition[] = [
     // ── Analytics ────────────────────────────────────────────────────────
     { key: 'analytics.view', display: 'View Analytics', description: 'View analytics dashboards and events', group: 'Analytics', risk: 'LOW', order: 10 },
     { key: 'analytics.export', display: 'Export Analytics', description: 'Export analytics data', group: 'Analytics', risk: 'MEDIUM', order: 11 },
+    { key: 'analytics.executive_dashboard', display: 'View Executive Dashboard', description: 'View executive and warehouse-backed dashboards', group: 'Analytics', risk: 'MEDIUM', order: 12 },
 
     // ── Chatbot ──────────────────────────────────────────────────────────
     { key: 'chatbot.view_all', display: 'View Chatbot Conversations', description: 'Read all chatbot conversations', group: 'Chatbot', risk: 'MEDIUM', order: 10 },
@@ -376,6 +379,15 @@ export const PERMISSIONS: PermissionDefinition[] = [
     { key: 'finance.disputes.view', display: 'View Disputes', description: 'View provider disputes and chargebacks', group: 'Finance', risk: 'MEDIUM', order: 27 },
     { key: 'finance.disputes.manage', display: 'Manage Disputes', description: 'Update dispute status and submit evidence', group: 'Finance', risk: 'HIGH', order: 28 },
     { key: 'finance.audit.view', display: 'View Finance Audit', description: 'View finance provider events and audit entries', group: 'Finance', risk: 'HIGH', order: 29 },
+
+    // ── Documents ────────────────────────────────────────────────────────
+    { key: 'documents.view', display: 'View Generated Documents', description: 'View and download generated documents such as contracts and letters', group: 'Documents', risk: 'LOW', order: 10 },
+    { key: 'documents.generate', display: 'Generate Documents', description: 'Render documents from templates', group: 'Documents', risk: 'MEDIUM', order: 11 },
+    { key: 'documents.templates.view', display: 'View Document Templates', description: 'View document templates and their revisions', group: 'Documents', risk: 'LOW', order: 12 },
+    { key: 'documents.templates.manage', display: 'Manage Document Templates', description: 'Create, edit, import and export document templates', group: 'Documents', risk: 'HIGH', order: 13 },
+
+    // ── Organization ─────────────────────────────────────────────────────
+    { key: 'organization.manage', display: 'Manage Organization', description: 'Manage legal entities, business units, offices and departments', group: 'Organization', risk: 'HIGH', order: 10 },
 ];
 
 export const PERMISSION_KEYS: readonly string[] = PERMISSIONS.map((p) => p.key);
@@ -425,6 +437,8 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     'AI Workforce',
     'Communications',
     'Finance',
+    'Documents',
+    'Organization',
     'Administration',
 ];
 

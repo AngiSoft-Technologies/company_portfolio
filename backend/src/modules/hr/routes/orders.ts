@@ -52,12 +52,12 @@ const itemCreate = z.object({
 });
 
 async function recalculateTotals(prisma: Db, orderId: string) {
-  const items = await prisma.orm.public.SalesOrderLineItem.where({ orderId }).all();
+  const items = await prisma.orm.crm.SalesOrderLineItem.where({ orderId }).all();
   const subtotal = sumMoney(items.map((item: any) => item.lineTotal));
-  const order: any = await prisma.orm.public.SalesOrder.where({ id: orderId }).first();
+  const order: any = await prisma.orm.crm.SalesOrder.where({ id: orderId }).first();
   if (!order) return null;
   const total = addMoney(subMoney(subtotal, order.discount), order.tax);
-  return prisma.orm.public.SalesOrder.where({ id: orderId }).update({
+  return prisma.orm.crm.SalesOrder.where({ id: orderId }).update({
     subtotal,
     total,
     updatedAt: ts(),
@@ -73,9 +73,9 @@ export default function ordersRouter(prisma: Db = db) {
       return res.status(403).json({ error: `Not authorized — missing ${OPP_VIEW}` });
     }
     try {
-      const order: any = await prisma.orm.public.SalesOrder.where({ id: req.params.id }).first();
+      const order: any = await prisma.orm.crm.SalesOrder.where({ id: req.params.id }).first();
       if (!order) return res.status(404).json({ error: 'SalesOrder not found' });
-      const items = await prisma.orm.public.SalesOrderLineItem
+      const items = await prisma.orm.crm.SalesOrderLineItem
         .where({ orderId: req.params.id })
         .orderBy((item: any) => item.sortOrder.asc())
         .all();
@@ -90,12 +90,12 @@ export default function ordersRouter(prisma: Db = db) {
       return res.status(403).json({ error: `Not authorized — missing ${OPP_UPDATE}` });
     }
     try {
-      const order: any = await prisma.orm.public.SalesOrder.where({ id: req.params.id }).first();
+      const order: any = await prisma.orm.crm.SalesOrder.where({ id: req.params.id }).first();
       if (!order) return res.status(404).json({ error: 'SalesOrder not found' });
       const parsed = itemCreate.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
       const d = parsed.data;
-      const item = await prisma.orm.public.SalesOrderLineItem.create({
+      const item = await prisma.orm.crm.SalesOrderLineItem.create({
         id: newId(),
         orderId: req.params.id,
         description: d.description,
@@ -127,11 +127,11 @@ export default function ordersRouter(prisma: Db = db) {
       return res.status(403).json({ error: `Not authorized — missing ${OPP_UPDATE}` });
     }
     try {
-      const item: any = await prisma.orm.public.SalesOrderLineItem
+      const item: any = await prisma.orm.crm.SalesOrderLineItem
         .where({ id: req.params.itemId, orderId: req.params.id })
         .first();
       if (!item) return res.status(404).json({ error: 'Line item not found' });
-      await prisma.orm.public.SalesOrderLineItem
+      await prisma.orm.crm.SalesOrderLineItem
         .where({ id: item.id, orderId: req.params.id })
         .delete();
       await recalculateTotals(prisma, req.params.id);

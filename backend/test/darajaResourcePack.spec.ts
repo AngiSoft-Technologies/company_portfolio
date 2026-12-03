@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import crypto from 'crypto';
 import express from 'express';
 import request from 'supertest';
@@ -296,48 +297,46 @@ function fakePrisma(payout?: any, ledgerEntry?: any) {
     updates,
     ledgerUpdates,
     transactionUpdates,
-    orm: {
-      public: {
-        ProviderEvent: {
-          where: (criteria: any) => ({
-            first: async () => events.find((event) => matches(event, criteria)) ?? null,
-          }),
-          create: async (data: any) => {
-            const row = { id: `ev_${events.length + 1}`, ...data };
-            events.push(row);
-            return row;
-          },
-        },
-        Payout: {
-          where: (criteria: any) => ({
-            first: async () => matches(payout, criteria) ? payout : null,
-            update: async (data: any) => {
-              updates.push(data);
-              if (payout) Object.assign(payout, data);
-              return payout;
-            },
-          }),
-        },
-        LedgerEntry: {
-          where: (criteria: any) => ({
-            all: async () => matches(ledgerEntry, criteria) ? [ledgerEntry] : [],
-            update: async (data: any) => {
-              ledgerUpdates.push(data);
-              if (ledgerEntry) Object.assign(ledgerEntry, data);
-              return ledgerEntry;
-            },
-          }),
-        },
-        FinanceTransaction: {
-          where: () => ({
-            update: async (data: any) => {
-              transactionUpdates.push(data);
-              return data;
-            },
-          }),
+    orm: nsOrm({
+      ProviderEvent: {
+        where: (criteria: any) => ({
+          first: async () => events.find((event) => matches(event, criteria)) ?? null,
+        }),
+        create: async (data: any) => {
+          const row = { id: `ev_${events.length + 1}`, ...data };
+          events.push(row);
+          return row;
         },
       },
-    },
+      Payout: {
+        where: (criteria: any) => ({
+          first: async () => matches(payout, criteria) ? payout : null,
+          update: async (data: any) => {
+            updates.push(data);
+            if (payout) Object.assign(payout, data);
+            return payout;
+          },
+        }),
+      },
+      LedgerEntry: {
+        where: (criteria: any) => ({
+          all: async () => matches(ledgerEntry, criteria) ? [ledgerEntry] : [],
+          update: async (data: any) => {
+            ledgerUpdates.push(data);
+            if (ledgerEntry) Object.assign(ledgerEntry, data);
+            return ledgerEntry;
+          },
+        }),
+      },
+      FinanceTransaction: {
+        where: () => ({
+          update: async (data: any) => {
+            transactionUpdates.push(data);
+            return data;
+          },
+        }),
+      },
+    }),
   } as unknown as Db & {
     events: any[]; updates: any[]; ledgerUpdates: any[]; transactionUpdates: any[];
   };
@@ -606,7 +605,7 @@ describe('Daraja C2B callback gate', () => {
 
   it('acknowledges C2B callbacks before event persistence completes', async () => {
     const prisma = fakePrisma();
-    (prisma as any).orm.public.ProviderEvent.create = vi.fn(() => new Promise(() => undefined));
+    (prisma as any).orm.system.ProviderEvent.create = vi.fn(() => new Promise(() => undefined));
     const response = await request(appFor(prisma))
       .post('/v1/payments/mpesa/c2b/validation?token=shared-token')
       .send({ TransID: 'NLJ-C2B-SLOW-1' });

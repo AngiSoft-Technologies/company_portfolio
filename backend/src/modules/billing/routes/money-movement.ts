@@ -85,7 +85,7 @@ export default function moneyMovementRouter(prisma: Db) {
   router.get('/payouts', requireAccess('payments.view_all', READ_ROLES), async (req, res) => {
     try {
       const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
-      const rows = await prisma.orm.public.Payout
+      const rows = await prisma.orm.finance.Payout
         .orderBy((p: any) => p.createdAt.desc())
         .limit(limit)
         .all();
@@ -130,9 +130,9 @@ export default function moneyMovementRouter(prisma: Db) {
         ? paypalSettlementCurrency()
         : 'KES';
       const claim = await withScopeLock(prisma, `money:payout:${reference}`, async (tx) => {
-        const existing = await tx.orm.public.Payout.where({ reference }).first();
+        const existing = await tx.orm.finance.Payout.where({ reference }).first();
         if (existing) return { existing: true, row: existing };
-        const row = await tx.orm.public.Payout.create({
+        const row = await tx.orm.finance.Payout.create({
           id: newId(),
           updatedAt: ts(),
           provider: definition.provider,
@@ -260,7 +260,7 @@ export default function moneyMovementRouter(prisma: Db) {
       } catch (err: any) {
         // Keep the intent row for audit — mark it failed instead of losing it.
         try {
-          await prisma.orm.public.Payout.where({ id: claim.row.id }).update({
+          await prisma.orm.finance.Payout.where({ id: claim.row.id }).update({
             status: 'FAILED' as any,
             updatedAt: ts(),
             metadata: JSON.parse(JSON.stringify({
@@ -272,7 +272,41 @@ export default function moneyMovementRouter(prisma: Db) {
       }
 
       // Phase 3: persist the provider acknowledgement.
-      await prisma.orm.public.Payout.where({ id: claim.row.id }).update({
+      if (definition.provider === 'PAYPAL') {
+        const batchId = String((raw as any)?.batchId || providerReference || reference);
+        const existing = await prisma.orm.finance_paypal.PayPalPayoutRecord.where({ requestId: reference } as any).first().catch(() => null);
+        if (!existing) await prisma.orm.finance_paypal.PayPalPayoutRecord.create({
+          id: newId(), payoutBatchId: batchId, payoutItemId: String((raw as any)?.itemId || '') || null,
+          requestId: reference, recipient: String(body.receiver || ''), amount: toMoney(amount),
+          currency, status, providerStatus: String((raw as any)?.status || status), response: raw as any,
+          createdAt: ts(), updatedAt: ts(),
+        } as any);
+      } else if (definition.provider === 'PAYHERO') {
+        const existing = await prisma.orm.finance_payhero.PayHeroPayoutRecord.where({ externalReference: reference } as any).first().catch(() => null);
+        if (!existing) await prisma.orm.finance_payhero.PayHeroPayoutRecord.create({
+          id: newId(), payoutId: claim.row.id, externalReference: reference,
+          providerTransactionId: providerReference || null, payoutType: type,
+          recipient: phoneNumber || accountNumber || '', amount: toMoney(amount), currency,
+          channelId: body.channelId ? String(body.channelId) : null, status,
+          request: { type, amount, phoneNumber, accountNumber, networkCode } as any,
+          response: raw as any, createdAt: ts(), updatedAt: ts(), completedAt: null,
+        } as any);
+      } else if (definition.provider === 'MPESA') {
+        const conversationId = String((raw as any)?.conversationId || '') || null;
+        const existing = conversationId
+          ? await prisma.orm.finance_daraja.DarajaDisbursement.where({ conversationId } as any).first().catch(() => null)
+          : null;
+        if (!existing) await prisma.orm.finance_daraja.DarajaDisbursement.create({
+          id: newId(), paymentId: claim.row.id, conversationId,
+          originatorConversationId: String((raw as any)?.originatorConversationId || reference),
+          flow: type === 'MPESA_B2C' ? 'B2C' : 'B2B', shortcode: String(body.shortcode || getConfig('MPESA_SHORTCODE') || ''),
+          recipient: phoneNumber || accountNumber || '', amount: toMoney(amount), currency, status,
+          resultCode: null, resultDescription: null,
+          request: { type, amount, phoneNumber, accountNumber, commandId: body.commandId } as any,
+          response: raw as any, createdAt: ts(), updatedAt: ts(), completedAt: null,
+        } as any);
+      }
+      await prisma.orm.finance.Payout.where({ id: claim.row.id }).update({
         providerReference,
         amount: toMoney(amount),
         currency,
@@ -366,7 +400,7 @@ export default function moneyMovementRouter(prisma: Db) {
       if (deduped) {
         // The provider call is never replayed: PayPal idempotency alone is not
         // enough once a refund has already been accepted locally.
-        const existing = await prisma.orm.public.Refund
+        const existing = await prisma.orm.finance.Refund
           .where({ provider: 'PAYPAL' as any, externalRef: reference } as any)
           .first()
           .catch(() => null);
@@ -394,11 +428,11 @@ export default function moneyMovementRouter(prisma: Db) {
       if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
         throw new Error('PayPal refund did not return a usable amount');
       }
-      const existingRefund = await prisma.orm.public.Refund
+      const existingRefund = await prisma.orm.finance.Refund
         .where({ provider: 'PAYPAL' as any, externalRef: refundExternalRef } as any)
         .first()
         .catch(() => null);
-      const refund = existingRefund || await prisma.orm.public.Refund.create({
+      const refund = existingRefund || await prisma.orm.finance.Refund.create({
         id: newId(),
         paymentId: null,
         provider: 'PAYPAL',
@@ -468,9 +502,9 @@ export default function moneyMovementRouter(prisma: Db) {
       // Commit the local intent before calling Safaricom. The reference is also
       // the OriginatorConversationID, so the result callback can settle it.
       const claim = await withScopeLock(prisma, `money:reversal:${reference}`, async (tx) => {
-        const existing = await tx.orm.public.Payout.where({ reference }).first();
+        const existing = await tx.orm.finance.Payout.where({ reference }).first();
         if (existing) return { row: existing, reused: true };
-        const row = await tx.orm.public.Payout.create({
+        const row = await tx.orm.finance.Payout.create({
           id: newId(),
           provider: 'MPESA',
           reference,
@@ -488,7 +522,7 @@ export default function moneyMovementRouter(prisma: Db) {
         return { row, reused: false };
       });
 
-      const priorEvent = await prisma.orm.public.ProviderEvent
+      const priorEvent = await prisma.orm.system.ProviderEvent
         .where({ provider: 'MPESA' as any, externalEventId: eventExternalId } as any)
         .first()
         .catch(() => null);
@@ -499,7 +533,7 @@ export default function moneyMovementRouter(prisma: Db) {
       }
 
       const event = priorEvent
-        ? await prisma.orm.public.ProviderEvent.where({ id: priorEvent.id } as any).update({
+        ? await prisma.orm.system.ProviderEvent.where({ id: priorEvent.id } as any).update({
           status: 'RECEIVED', error: null, processedAt: null,
         } as any).catch(() => null)
         : (await recordProviderEvent(prisma, {
@@ -520,7 +554,7 @@ export default function moneyMovementRouter(prisma: Db) {
       });
       providerAccepted = true;
 
-      await prisma.orm.public.Payout.where({ id: claim.row.id } as any).update({
+      await prisma.orm.finance.Payout.where({ id: claim.row.id } as any).update({
         providerReference: String((result as any)?.conversationId || ''),
         status: 'PENDING',
         metadata: {
@@ -530,11 +564,11 @@ export default function moneyMovementRouter(prisma: Db) {
         } as any,
         updatedAt: ts(),
       } as any).catch(() => undefined);
-      await prisma.orm.public.ProviderEvent.where({ id: event.id } as any).update({
+      await prisma.orm.system.ProviderEvent.where({ id: event.id } as any).update({
         status: 'PROCESSED', processedAt: ts(), error: null,
       } as any).catch(() => undefined);
 
-      const reversedPayment = await prisma.orm.public.Payment
+      const reversedPayment = await prisma.orm.bookings.Payment
         .where({ providerId: transactionId } as any)
         .first()
         .catch(() => null);
@@ -574,12 +608,12 @@ export default function moneyMovementRouter(prisma: Db) {
       res.status(202).json({ result, reference, payoutId: claim.row.id, pending: true });
     } catch (err: any) {
       if (!providerAccepted) {
-        await prisma.orm.public.Payout.where({ reference } as any).update({
+        await prisma.orm.finance.Payout.where({ reference } as any).update({
           status: 'FAILED',
           metadata: { type: 'MPESA_REVERSAL', transactionId, phase: 'PROVIDER_FAILED' } as any,
           updatedAt: ts(),
         } as any).catch(() => undefined);
-        await prisma.orm.public.ProviderEvent
+        await prisma.orm.system.ProviderEvent
           .where({ provider: 'MPESA' as any, externalEventId: eventExternalId } as any)
           .update({ status: 'FAILED', error: String(err?.message || err).slice(0, 1000) } as any)
           .catch(() => undefined);

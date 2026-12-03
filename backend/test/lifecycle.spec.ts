@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
@@ -112,7 +113,7 @@ const h = vi.hoisted(() => {
 
     function buildFacade() {
         const facade: any = {
-            orm: { public: {} as Record<string, unknown> },
+            orm: nsOrm({}),
             transaction: async (fn: any) => fn(facade),
         };
         for (const model of Object.keys(store)) facade.orm.public[model] = queryable(model);
@@ -412,7 +413,7 @@ describe('full Sales CRM lifecycle (lead → opportunity → quotation → booki
         ).rejects.toMatchObject({ statusCode: 409 });
 
         // ── 4. Booking (authoritative pure stage machine + facade persistence) ──
-        await ledger.orm.public.Booking.create({
+        await ledger.orm.bookings.Booking.create({
             id: bookingId,
             clientId: 'cli_1',
             title: 'Website rebuild',
@@ -426,7 +427,7 @@ describe('full Sales CRM lifecycle (lead → opportunity → quotation → booki
         const bookingRow = () => store.Booking.find((b: any) => b.id === bookingId);
         const advanceBooking = async (stage: string, status?: string) => {
             expect(isLegalBookingStageTransition(bookingRow().currentStage, stage)).toBe(true);
-            await ledger.orm.public.Booking.where({ id: bookingId }).update({
+            await ledger.orm.bookings.Booking.where({ id: bookingId }).update({
                 currentStage: stage,
                 ...(status ? { status } : {}),
             });

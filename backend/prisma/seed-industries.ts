@@ -198,14 +198,14 @@ const industriesValue = {
 
 async function run() {
   await prisma.transaction(async (tx) => {
-    const existing = await tx.orm.public.Setting.where({ key: 'site_industries' }).first();
+    const existing = await tx.orm.system.Setting.where({ key: 'site_industries' }).first();
     if (existing) {
-      await tx.orm.public.Setting.where({ key: 'site_industries' }).update({
+      await tx.orm.system.Setting.where({ key: 'site_industries' }).update({
         value: industriesValue as any,
         updatedAt: ts(),
       });
     } else {
-      await tx.orm.public.Setting.create({
+      await tx.orm.system.Setting.create({
         key: 'site_industries',
         value: industriesValue as any,
         updatedAt: ts(),

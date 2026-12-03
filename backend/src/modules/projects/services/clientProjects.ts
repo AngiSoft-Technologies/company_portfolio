@@ -14,7 +14,7 @@ export async function createClientProjectFromBooking(
     actorId?: string | null
 ) {
     const run = async (db: Db | Tx): Promise<any> => {
-        const booking = await db.orm.public.Booking
+        const booking = await db.orm.bookings.Booking
             .where({ id: bookingId })
             .include('client')
             .include('clientProject')
@@ -26,7 +26,7 @@ export async function createClientProjectFromBooking(
 
         const ownerId = booking.assignedToId || actorId || null;
 
-        const project = await db.orm.public.ClientProject.create({
+        const project = await db.orm.projects.ClientProject.create({
             id: newId(),
             updatedAt: ts(),
             bookingId: booking.id,
@@ -41,7 +41,7 @@ export async function createClientProjectFromBooking(
         });
 
         for (const [index, title] of defaultMilestones.entries()) {
-            await db.orm.public.ProjectMilestone.create({
+            await db.orm.projects.ProjectMilestone.create({
                 id: newId(),
                 updatedAt: ts(),
                 projectId: project.id,
@@ -53,7 +53,7 @@ export async function createClientProjectFromBooking(
             });
         }
 
-        await db.orm.public.ProjectActivity.create({
+        await db.orm.projects.ProjectActivity.create({
             id: newId(),
             clientProjectId: project.id,
             portfolioProjectId: null,
@@ -64,7 +64,7 @@ export async function createClientProjectFromBooking(
             meta: null,
         });
 
-        return db.orm.public.ClientProject
+        return db.orm.projects.ClientProject
             .where({ id: project.id })
             .include('projectMilestones', (m) => m.orderBy((x) => x.sortOrder.asc()))
             .include('projectActivities', (a) => a.orderBy((x) => x.createdAt.desc()))

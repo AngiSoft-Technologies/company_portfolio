@@ -8,7 +8,7 @@ import { logAudit } from '../../../shared/services/audit';
  */
 export const testimonialsService = {
     async create(data: any, user: any) {
-        const t = await prisma.orm.public.Testimonial.create({
+        const t = await prisma.orm.content.Testimonial.create({
             id: newId(),
             updatedAt: ts(),
             ...data,
@@ -18,7 +18,7 @@ export const testimonialsService = {
     },
     async list(options: any = {}) {
         const { where, take, skip, ...rest } = options;
-        let query: any = prisma.orm.public.Testimonial;
+        let query: any = prisma.orm.content.Testimonial;
         if (where) query = query.where(where);
         query = query.orderBy((t: any) => t.createdAt.desc());
         if (skip) query = query.offset(Number(skip));
@@ -34,7 +34,7 @@ export const testimonialsService = {
     },
     async get(id: string, options: any = {}) {
         const { where, ...rest } = options;
-        let query = prisma.orm.public.Testimonial.where({ id });
+        let query = prisma.orm.content.Testimonial.where({ id });
         if (where) query = query.where(where);
         void rest;
         try {
@@ -44,7 +44,7 @@ export const testimonialsService = {
         }
     },
     async update(id: string, data: any, user: any) {
-        const t = await prisma.orm.public.Testimonial.where({ id }).update({
+        const t = await prisma.orm.content.Testimonial.where({ id }).update({
             updatedAt: ts(),
             ...data,
         }).catch(() => null);
@@ -52,7 +52,7 @@ export const testimonialsService = {
         return t;
     },
     async delete(id: string, user: any) {
-        await prisma.orm.public.Testimonial.where({ id }).delete();
+        await prisma.orm.content.Testimonial.where({ id }).delete();
         await logAudit({ action: 'delete_testimonial', entity: 'Testimonial', entityId: id, actorId: user?.sub || null, actorRole: user?.role || null });
     },
 };

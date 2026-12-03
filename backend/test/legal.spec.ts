@@ -1,10 +1,11 @@
+import { nsOrm } from './support/nsOrm';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Public legal endpoints (`cms/routes/legal.ts`).
  *
  * DB-free Prisma-8-contract-shape facade, following `offices.spec.ts`:
- * `prisma.orm.public.Setting.where({ key }).first()`.
+ * `prisma.orm.system.Setting.where({ key }).first()`.
  */
 
 const store: Record<string, any[]> = {
@@ -60,7 +61,7 @@ function queryable(model: string) {
 const ormFacade = () => {
   const publics: Record<string, unknown> = {};
   for (const model of Object.keys(store)) publics[model] = queryable(model);
-  return { orm: { public: publics } };
+  return { orm: nsOrm(publics) };
 };
 
 vi.mock('../src/prisma/db', () => ({

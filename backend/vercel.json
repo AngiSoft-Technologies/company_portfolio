@@ -4,7 +4,7 @@
   "regions": [
     "iad1"
   ],
-  "installCommand": "npm ci || npm --prefix backend ci",
+  "installCommand": "corepack pnpm@12.6.0 install --frozen-lockfile",
   "buildCommand": "npm run build:vercel",
   "functions": {
     "api/index.mjs": {
@@ -20,6 +20,14 @@
           "type": "schedule/v1beta"
         }
       ]
+    },
+    "api/cron/warehouse-refresh.mjs": {
+      "maxDuration": 300,
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
   },
   "schedules": {
@@ -27,6 +35,11 @@
       "schedule": "*/15 * * * *",
       "timezone": "UTC",
       "function": "api/cron/agent-sweep"
+    },
+    "warehouse-enterprise-refresh": {
+      "schedule": "*/15 * * * *",
+      "timezone": "UTC",
+      "function": "api/cron/warehouse-refresh"
     }
   },
   "daemons": {

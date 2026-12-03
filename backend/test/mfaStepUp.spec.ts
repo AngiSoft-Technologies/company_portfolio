@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import express from 'express';
 import request from 'supertest';
 import { readFileSync } from 'node:fs';
@@ -48,7 +49,7 @@ const h = vi.hoisted(() => {
 
   return {
     store,
-    db: { orm: { public: publics } },
+    publics,
     user: { sub: 'EMP-1', role: 'SUPER_ADMIN' } as any,
     allowPermission: true,
     payout: vi.fn(async () => ({ status: 'COMPLETED', providerReference: 'EXT-1' })),
@@ -64,7 +65,11 @@ const h = vi.hoisted(() => {
   };
 });
 
-vi.mock('../src/db', () => ({ default: h.db }));
+vi.mock('../src/db', () => {
+  const facade: any = { orm: nsOrm(h.publics) };
+  facade.transaction = async (fn: any) => fn(facade);
+  return { default: facade };
+});
 vi.mock('../src/prisma/db', () => ({
   newId: () => `mock_${Math.random().toString(36).slice(2)}`,
   ts: (value?: any) => (typeof value === 'string' ? value : new Date(value ?? Date.now()).toISOString()),
@@ -111,7 +116,11 @@ import {
 
 const app = express();
 app.use(express.json());
-app.use('/v1/admin/finance', financePayoutsRouter(h.db as any));
+// The router takes its Prisma client as an argument; build the contract-aware
+// facade here (post-hoist) instead of referencing `nsOrm` inside `vi.hoisted`.
+const dbFacade: any = { orm: nsOrm(h.publics) };
+dbFacade.transaction = async (fn: any) => fn(dbFacade);
+app.use('/v1/admin/finance', financePayoutsRouter(dbFacade));
 
 const claimHeader = MFA_STEP_UP_HEADER;
 const validClaim = () => issueMfaStepUpClaim({ sub: 'EMP-1', method: 'TOTP' }).claim;

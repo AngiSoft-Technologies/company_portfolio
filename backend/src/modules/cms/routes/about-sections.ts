@@ -83,7 +83,7 @@ export const aboutSectionsRouter = (prisma: Db = db) => {
   router.get(
     '/',
     asyncHandler(async (req, res) => {
-      const sections = await prisma.orm.public.AboutSection
+      const sections = await prisma.orm.content.AboutSection
         .where({ enabled: true })
         .orderBy((s: any) => s.sortOrder.asc())
         .all();
@@ -109,7 +109,7 @@ export const aboutSectionsRouter = (prisma: Db = db) => {
   admin.get(
     '/',
     asyncHandler(async (_req, res) => {
-      const sections = await prisma.orm.public.AboutSection
+      const sections = await prisma.orm.content.AboutSection
         .orderBy((s: any) => s.sortOrder.asc())
         .all();
       res.json({ data: sections.map(serializeSection) });
@@ -121,11 +121,11 @@ export const aboutSectionsRouter = (prisma: Db = db) => {
     '/',
     asyncHandler(async (req, res) => {
       const parsed = createSectionSchema.parse(req.body);
-      const existing = await prisma.orm.public.AboutSection.where({ key: parsed.key }).first();
+      const existing = await prisma.orm.content.AboutSection.where({ key: parsed.key }).first();
       if (existing) {
         throw Object.assign(new Error(`A section with key "${parsed.key}" already exists`), { statusCode: 409 });
       }
-      const created = await prisma.orm.public.AboutSection.create({
+      const created = await prisma.orm.content.AboutSection.create({
         id: newId(),
         updatedAt: ts(),
         key: parsed.key,
@@ -144,13 +144,13 @@ export const aboutSectionsRouter = (prisma: Db = db) => {
     asyncHandler(async (req, res) => {
       const { key } = req.params;
       const parsed = updateSectionSchema.parse(req.body);
-      const existing = await prisma.orm.public.AboutSection.where({ key }).first();
+      const existing = await prisma.orm.content.AboutSection.where({ key }).first();
       if (!existing) {
         throw Object.assign(new Error(`Section "${key}" not found`), { statusCode: 404 });
       }
       const payload: any = {};
       for (const [k, v] of Object.entries(parsed)) if (v !== undefined) payload[k] = v;
-      const updated = await prisma.orm.public.AboutSection.where({ key }).update(payload);
+      const updated = await prisma.orm.content.AboutSection.where({ key }).update(payload);
       res.json(serializeSection(updated));
     })
   );
@@ -160,14 +160,14 @@ export const aboutSectionsRouter = (prisma: Db = db) => {
     '/:key',
     asyncHandler(async (req, res) => {
       const { key } = req.params;
-      const existing = await prisma.orm.public.AboutSection.where({ key }).first();
+      const existing = await prisma.orm.content.AboutSection.where({ key }).first();
       if (!existing) {
         throw Object.assign(new Error(`Section "${key}" not found`), { statusCode: 404 });
       }
       const data = updateSectionSchema.parse(req.body);
       const payload: any = {};
       for (const [k, v] of Object.entries(data)) if (v !== undefined) payload[k] = v;
-      const updated = await prisma.orm.public.AboutSection.where({ key }).update(payload);
+      const updated = await prisma.orm.content.AboutSection.where({ key }).update(payload);
       res.json(serializeSection(updated));
     })
   );
@@ -177,11 +177,11 @@ export const aboutSectionsRouter = (prisma: Db = db) => {
     '/:key',
     asyncHandler(async (req, res) => {
       const { key } = req.params;
-      const existing = await prisma.orm.public.AboutSection.where({ key }).first();
+      const existing = await prisma.orm.content.AboutSection.where({ key }).first();
       if (!existing) {
         throw Object.assign(new Error(`Section "${key}" not found`), { statusCode: 404 });
       }
-      await prisma.orm.public.AboutSection.where({ key }).delete();
+      await prisma.orm.content.AboutSection.where({ key }).delete();
       res.status(204).end();
     })
   );
@@ -193,10 +193,10 @@ export const aboutSectionsRouter = (prisma: Db = db) => {
       const order = reorderSchema.parse(req.body);
       await prisma.transaction(async (tx) => {
         for (const { key, sortOrder } of order) {
-          await tx.orm.public.AboutSection.where({ key }).update({ sortOrder });
+          await tx.orm.content.AboutSection.where({ key }).update({ sortOrder });
         }
       });
-      const sections = await prisma.orm.public.AboutSection
+      const sections = await prisma.orm.content.AboutSection
         .orderBy((s: any) => s.sortOrder.asc())
         .all();
       res.json({ data: sections.map(serializeSection) });

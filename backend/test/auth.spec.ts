@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import { signAccessToken } from '../src/modules/identity/utils/token';
@@ -42,9 +43,8 @@ vi.mock('../src/db', () => {
 
     return {
         default: {
-            orm: {
-                public: {
-                    Employee: {
+            orm: nsOrm({
+                Employee: {
                         ...queryable(employees),
                         create: async (data: any) => {
                             const e = { id: 'emp_' + (employees.length + 1), createdAt: new Date(), ...data };
@@ -60,8 +60,7 @@ vi.mock('../src/db', () => {
                             return t;
                         },
                     },
-                },
-            },
+            }),
         },
     };
 });

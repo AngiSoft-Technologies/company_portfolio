@@ -59,7 +59,7 @@ export default function projectsRouter(prisma: Db = db) {
 
     // ── Staff-scoped project routes (assigned team members) ──
     router.get('/staff', requireAuth, requirePermission('projects.update_assigned'), async (req: AuthRequest, res) => {
-        const projects = await prisma.orm.public.Project
+        const projects = await prisma.orm.projects.Project
             .where((p: any) => p.projectEmployees.some((e: any) => e.employeeId.eq(req.user!.sub)))
             .orderBy((p: any) => p.createdAt.desc())
             .all();
@@ -76,7 +76,7 @@ export default function projectsRouter(prisma: Db = db) {
             { type: 'project', id: req.params.id },
         );
         if (!assigned) return res.status(403).json({ error: 'Not assigned to this project' });
-        const project = await prisma.orm.public.Project.where({ id: req.params.id }).first();
+        const project = await prisma.orm.projects.Project.where({ id: req.params.id }).first();
         if (!project) return res.status(404).json({ error: 'Not found' });
         const { _type, ...rest } = project as any;
         res.json({ ...rest, type: _type });
@@ -134,11 +134,11 @@ export default function projectsRouter(prisma: Db = db) {
             const canManageAll = ctx ? await hasPermission(ctx, 'projects.manage') : false;
             let authorized = canManageAll;
             if (!authorized) {
-                const existing = await prisma.orm.public.Project.where({ id: req.params.id }).first();
+                const existing = await prisma.orm.projects.Project.where({ id: req.params.id }).first();
                 if (existing && existing.authorId === req.user?.sub) authorized = true;
             }
             if (!authorized) {
-                const member = await prisma.orm.public.ProjectEmployee
+                const member = await prisma.orm.projects.ProjectEmployee
                     .where({ projectId: req.params.id, employeeId: req.user!.sub })
                     .first();
                 if (member) authorized = true;
@@ -158,7 +158,7 @@ export default function projectsRouter(prisma: Db = db) {
             const ctx = permCtx(req);
             const canManageAll = ctx ? await hasPermission(ctx, 'projects.manage') : false;
             if (!canManageAll) {
-                const existing = await prisma.orm.public.Project.where({ id: req.params.id }).first();
+                const existing = await prisma.orm.projects.Project.where({ id: req.params.id }).first();
                 if (!existing || existing.authorId !== req.user?.sub) {
                     return res.status(403).json({ error: 'Not authorized' });
                 }
@@ -174,7 +174,7 @@ export default function projectsRouter(prisma: Db = db) {
     router.post('/:id/activity', requireAuth, requirePermission('projects.add_progress'), async (req: AuthRequest, res) => {
         const parsed = projectActivitySchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: 'Validation failed', details: parsed.error.issues });
-        const existing = await prisma.orm.public.Project.where({ id: req.params.id }).first();
+        const existing = await prisma.orm.projects.Project.where({ id: req.params.id }).first();
         if (!existing) return res.status(404).json({ error: 'Not found' });
         const assigned = await isAssigned(
             { employeeId: req.user!.sub, systemRole: req.user!.role },
@@ -184,7 +184,7 @@ export default function projectsRouter(prisma: Db = db) {
         if (!assigned) {
             return res.status(403).json({ error: 'Not assigned to this project' });
         }
-        const activity = await prisma.orm.public.ProjectActivity.create({
+        const activity = await prisma.orm.projects.ProjectActivity.create({
             id: newId(),
             portfolioProjectId: req.params.id,
             actorId: req.user?.sub ?? null,
@@ -203,13 +203,13 @@ export default function projectsRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: 'Validation failed', details: parsed.error.issues });
         const { employeeId, role } = parsed.data;
         const assignment = await prisma.transaction(async (tx) => {
-            const existing = await tx.orm.public.ProjectEmployee
+            const existing = await tx.orm.projects.ProjectEmployee
                 .where({ projectId: req.params.id, employeeId })
                 .first();
             if (existing) {
-                return tx.orm.public.ProjectEmployee.where({ id: existing.id }).update({ role });
+                return tx.orm.projects.ProjectEmployee.where({ id: existing.id }).update({ role });
             }
-            return tx.orm.public.ProjectEmployee.create({
+            return tx.orm.projects.ProjectEmployee.create({
                 id: newId(),
                 projectId: req.params.id,
                 employeeId,

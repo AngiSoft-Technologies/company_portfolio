@@ -1,6 +1,7 @@
 import express, { Router } from 'express';
 import type { Db } from '../../../db';
-import { recordProviderEvent } from '../../../shared/services/providerEvents';
+import { newId, ts } from '../../../prisma/db';
+import { providerEventDedupeKey, recordProviderEvent } from '../../../shared/services/providerEvents';
 import { decryptSecret } from '../../../shared/services/secrets';
 import { getConfig } from '../../../shared/services/runtimeConfig';
 import { getQueue } from '../../../queue';
@@ -15,7 +16,7 @@ export { processProviderEvent } from '../services/eventProcessor';
 const WEBHOOK_QUEUE = 'communications-webhooks';
 
 async function getConnectionSecret(prisma: Db, connectionId: string, kind: string) {
-  const row = await prisma.orm.public.ProviderSecret.where({ connectionId, kind } as any)
+  const row = await prisma.orm.system.ProviderSecret.where({ connectionId, kind } as any)
     .orderBy((s: any) => s.createdAt.desc()).first().catch(() => null) as any;
   if (!row) return null;
   return decryptSecret({ ciphertext: row.ciphertext, iv: row.iv, authTag: row.authTag, keyVersion: Number(row.keyVersion || 1) });
@@ -30,6 +31,27 @@ function externalEventIdOf(payload: any): string | null {
   return id ? String(id) : null;
 }
 
+async function persistNativeReceipt(prisma: Db, route: string, provider: string, payload: any, signatureValid: boolean) {
+  const eventType = `${route}.webhook`;
+  const externalEventId = externalEventIdOf(payload);
+  const dedupeKey = providerEventDedupeKey(provider, externalEventId, { t: eventType, p: payload });
+  if (route === 'whatsapp') {
+    const found = await prisma.orm.communications_whatsapp.WhatsAppWebhookReceipt.where({ dedupeKey } as any).first().catch(() => null);
+    if (!found) await prisma.orm.communications_whatsapp.WhatsAppWebhookReceipt.create({
+      id: newId(), dedupeKey, eventType: 'WHATSAPP_WEBHOOK', payload: payload as any,
+      signatureValid, status: 'RECEIVED', attempts: 0, error: null, receivedAt: ts(), processedAt: null,
+    } as any).catch(() => undefined);
+  } else if (route === 'meta') {
+    const found = await prisma.orm.communications_meta.MetaWebhookReceipt.where({ dedupeKey } as any).first().catch(() => null);
+    if (!found) await prisma.orm.communications_meta.MetaWebhookReceipt.create({
+      id: newId(), dedupeKey, objectType: String(payload?.object || 'unknown'),
+      eventType: 'META_GRAPH_WEBHOOK', payload: payload as any, signatureValid,
+      status: 'RECEIVED', receivedAt: ts(), processedAt: null,
+    } as any).catch(() => undefined);
+  }
+  return dedupeKey;
+}
+
 export default function communicationsWebhooksRouter(prisma: Db) {
   const router = Router();
 
@@ -42,7 +64,7 @@ export default function communicationsWebhooksRouter(prisma: Db) {
     if (mode === 'subscribe' && expected && token === expected) {
       return res.status(200).send(String(challenge ?? ''));
     }
-    const connections = await prisma.orm.public.ProviderConnection
+    const connections = await prisma.orm.system.ProviderConnection
       .where({ domain: 'COMMUNICATIONS', provider: 'WHATSAPP_META' } as any).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
     for (const connection of connections) {
       const dbVerify = await getConnectionSecret(prisma, connection.id, 'WEBHOOK_SECRET').catch(() => null);
@@ -59,7 +81,7 @@ export default function communicationsWebhooksRouter(prisma: Db) {
     if (mode === 'subscribe' && verifyMetaVerifyToken(token)) {
       return res.status(200).send(String(challenge ?? ''));
     }
-    const connections = await prisma.orm.public.ProviderConnection
+    const connections = await prisma.orm.system.ProviderConnection
       .where((c: any) => c.domain.eq('COMMUNICATIONS'))
       .where((c: any) => c.provider.in(['META_FACEBOOK', 'META_INSTAGRAM']))
       .all().then((rows: any[]) => rows, () => [] as any[]) as any[];
@@ -76,7 +98,7 @@ export default function communicationsWebhooksRouter(prisma: Db) {
     const challenge = req.query['hub.challenge'] ?? req.query.challenge;
     const expected = getConfig('TIKTOK_VERIFY_TOKEN');
     if (expected && token === expected) return res.status(200).send(String(challenge ?? ''));
-    const connections = await prisma.orm.public.ProviderConnection
+    const connections = await prisma.orm.system.ProviderConnection
       .where({ domain: 'COMMUNICATIONS', provider: 'TIKTOK' } as any).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
     for (const connection of connections) {
       const dbVerify = await getConnectionSecret(prisma, connection.id, 'WEBHOOK_SECRET').catch(() => null);
@@ -90,7 +112,7 @@ export default function communicationsWebhooksRouter(prisma: Db) {
   async function verifyRequest(route: string, req: any, payload: any, raw: Buffer): Promise<VerifyResult> {
     if (route === 'whatsapp') {
       const signature = req.headers['x-hub-signature-256'] as string | undefined;
-      const connections = await prisma.orm.public.ProviderConnection
+      const connections = await prisma.orm.system.ProviderConnection
         .where({ domain: 'COMMUNICATIONS', provider: 'WHATSAPP_META' } as any).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
       for (const connection of connections) {
         let secret = getConfig('WHATSAPP_APP_SECRET') || getConfig('META_APP_SECRET');
@@ -107,7 +129,7 @@ export default function communicationsWebhooksRouter(prisma: Db) {
     }
 
     if (route === 'telegram') {
-      const connection = await prisma.orm.public.ProviderConnection
+      const connection = await prisma.orm.system.ProviderConnection
         .where({ domain: 'COMMUNICATIONS', provider: 'TELEGRAM' } as any).first().catch(() => null) as any;
       const valid = await verifyTelegramWebhook(prisma, {
         headerToken: req.headers['x-telegram-bot-api-secret-token'] as string | undefined,
@@ -122,7 +144,7 @@ export default function communicationsWebhooksRouter(prisma: Db) {
         ? requested
         : String(payload?.object || '').toLowerCase().includes('instagram') ? 'META_INSTAGRAM' : 'META_FACEBOOK';
       const signature = req.headers['x-hub-signature-256'] as string | undefined;
-      const connections = await prisma.orm.public.ProviderConnection
+      const connections = await prisma.orm.system.ProviderConnection
         .where({ domain: 'COMMUNICATIONS', provider } as any).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
       for (const connection of connections) {
         let secret = getConfig('META_APP_SECRET') || getConfig('WHATSAPP_APP_SECRET');
@@ -138,7 +160,7 @@ export default function communicationsWebhooksRouter(prisma: Db) {
 
     // TikTok
     const signature = req.headers['x-tiktok-signature'] as string | undefined;
-    const connection = await prisma.orm.public.ProviderConnection
+    const connection = await prisma.orm.system.ProviderConnection
       .where({ domain: 'COMMUNICATIONS', provider: 'TIKTOK' } as any).first().catch(() => null) as any;
     let secret = getConfig('TIKTOK_WEBHOOK_SECRET');
     if (connection?.id) secret = await getConnectionSecret(prisma, connection.id, 'WEBHOOK_SECRET').catch(() => null) || secret;
@@ -190,6 +212,7 @@ export default function communicationsWebhooksRouter(prisma: Db) {
       return res.sendStatus(403);
     }
 
+    await persistNativeReceipt(prisma, route, verified.provider, payload, true);
     const { event, deduped } = await recordProviderEvent(prisma, {
       connectionId: verified.connection.id,
       provider: verified.provider,

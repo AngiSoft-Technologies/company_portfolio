@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as paypal from '../src/modules/billing/services/payments/paypalService';
 import { selectPaymentRail } from '../src/modules/finance/services/providers';
@@ -314,13 +315,11 @@ describe('selectPaymentRail policy', () => {
   ];
   const saved: Record<string, string | undefined> = {};
   const db = {
-    orm: {
-      public: {
-        FinanceAccount: {
-          where: () => ({ select: () => ({ all: async () => [] }) }),
-        },
+    orm: nsOrm({
+      FinanceAccount: {
+        where: () => ({ select: () => ({ all: async () => [] }) }),
       },
-    },
+    }),
   } as any;
 
   beforeEach(() => {

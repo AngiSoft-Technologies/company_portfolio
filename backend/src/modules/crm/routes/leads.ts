@@ -27,7 +27,7 @@ export default function leadsRouter(prisma: Db = db) {
 
     router.get('/', requireAccess('leads.view', ['ADMIN', 'MARKETING']), async (req: AuthRequest, res) => {
         const { status, search } = req.query;
-        let query: any = prisma.orm.public.Lead;
+        let query: any = prisma.orm.crm.Lead;
         if (status) query = query.where({ status: String(status) });
         if (search) {
             const pattern = `%${search}%`;
@@ -43,16 +43,16 @@ export default function leadsRouter(prisma: Db = db) {
     });
 
     router.get('/stats', requireAccess('leads.view', ['ADMIN', 'MARKETING']), async (req: AuthRequest, res) => {
-        const total = await countOf(prisma.orm.public.Lead);
-        const newCount = await countOf(prisma.orm.public.Lead.where({ status: 'new' }));
-        const converted = await countOf(prisma.orm.public.Lead.where({ status: 'converted' }));
+        const total = await countOf(prisma.orm.crm.Lead);
+        const newCount = await countOf(prisma.orm.crm.Lead.where({ status: 'new' }));
+        const converted = await countOf(prisma.orm.crm.Lead.where({ status: 'converted' }));
         res.json({ total, new: newCount, converted });
     });
 
     router.post('/', requireAccess('leads.create', ['ADMIN', 'MARKETING']), async (req: AuthRequest, res) => {
         const parsed = createSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const lead = await prisma.orm.public.Lead.create({
+        const lead = await prisma.orm.crm.Lead.create({
             id: newId(),
             updatedAt: ts(),
             name: parsed.data.name,
@@ -70,12 +70,12 @@ export default function leadsRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const payload: any = {};
         for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) payload[k] = v;
-        const lead = await prisma.orm.public.Lead.where({ id: req.params.id }).update(payload);
+        const lead = await prisma.orm.crm.Lead.where({ id: req.params.id }).update(payload);
         res.json(lead);
     });
 
     router.delete('/:id', requireAccess('leads.delete', ['ADMIN', 'MARKETING']), async (req: AuthRequest, res) => {
-        await prisma.orm.public.Lead.where({ id: req.params.id }).delete();
+        await prisma.orm.crm.Lead.where({ id: req.params.id }).delete();
         res.json({ ok: true });
     });
 

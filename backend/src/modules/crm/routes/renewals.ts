@@ -35,7 +35,7 @@ interface ClientHealth {
 }
 
 export async function computeClientHealth(prisma: Db, client: any, now: number): Promise<ClientHealth> {
-    const projects = await prisma.orm.public.ClientProject
+    const projects = await prisma.orm.projects.ClientProject
         .where({ clientId: client.id })
         .select('status', 'completedAt', 'deliveredAt', 'updatedAt')
         .all();
@@ -46,7 +46,7 @@ export async function computeClientHealth(prisma: Db, client: any, now: number):
         .pop() ?? null;
     const openProjects = projects.filter((p: any) => !['COMPLETED', 'CANCELLED', 'DELIVERED'].includes(String(p.status))).length;
 
-    const bookings = await prisma.orm.public.Booking
+    const bookings = await prisma.orm.bookings.Booking
         .where({ clientId: client.id })
         .select('status', 'updatedAt')
         .orderBy((b: any) => b.updatedAt.desc())
@@ -56,7 +56,7 @@ export async function computeClientHealth(prisma: Db, client: any, now: number):
     const activeBookings = bookings.filter((b: any) =>
         !['COMPLETED', 'CANCELLED', 'REJECTED', 'DELIVERED'].includes(String(b.status))).length;
 
-    const invoices = await prisma.orm.public.Invoice
+    const invoices = await prisma.orm.crm.Invoice
         .where({ clientId: client.id })
         .select('status', 'balanceDue', 'dueAt', 'currency')
         .all();
@@ -64,7 +64,7 @@ export async function computeClientHealth(prisma: Db, client: any, now: number):
     const outstandingBalance = openInvoices.reduce((sum: number, i: any) => sum + Number(i.balanceDue ?? 0), 0);
     const overdueInvoices = openInvoices.filter((i: any) => i.dueAt && new Date(i.dueAt).getTime() < now).length;
 
-    const tickets = await prisma.orm.public.SupportTicket
+    const tickets = await prisma.orm.crm.SupportTicket
         .where({ clientId: client.id })
         .select('status')
         .all();
@@ -107,7 +107,7 @@ export default function renewalsRouter(prisma: Db) {
     router.use(requireAuth);
 
     router.get('/', requirePermission('client_projects.view_all'), async (_req: AuthRequest, res) => {
-        const clients = await prisma.orm.public.Client
+        const clients = await prisma.orm.core.Client
             .orderBy((c: any) => c.createdAt.desc())
             .limit(MAX_CLIENTS_SCANNED)
             .select('id', 'name', 'email', 'org')
@@ -139,7 +139,7 @@ export default function renewalsRouter(prisma: Db) {
         try {
             const clientId = String(req.body?.clientId ?? '');
             if (!clientId) return res.status(400).json({ error: 'clientId is required' });
-            const client = await prisma.orm.public.Client
+            const client = await prisma.orm.core.Client
                 .where({ id: clientId })
                 .select('id', 'name', 'email')
                 .first();
@@ -147,7 +147,7 @@ export default function renewalsRouter(prisma: Db) {
 
             // Cooldown: don't spam the client — one renewal nudge per window.
             const cutoff = ts(Date.now() - REMINDER_COOLDOWN_DAYS * DAY_MS);
-            const recent = await prisma.orm.public.Notification
+            const recent = await prisma.orm.system.Notification
                 .where({ userId: clientId })
                 .where({ userType: 'client' })
                 .where({ _type: 'renewal' })
@@ -158,7 +158,7 @@ export default function renewalsRouter(prisma: Db) {
                 return res.status(409).json({ error: `A renewal reminder was already sent within the last ${REMINDER_COOLDOWN_DAYS} days` });
             }
 
-            await prisma.orm.public.Notification.create({
+            await prisma.orm.system.Notification.create({
                 id: newId(),
                 userId: clientId,
                 userType: 'client',

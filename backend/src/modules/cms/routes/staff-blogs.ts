@@ -24,7 +24,7 @@ export default function staffBlogsRouter(prisma: Db = db) {
     const router = Router();
 
     router.get('/', async (_req, res) => {
-        const blogs = await prisma.orm.public.StaffBlog
+        const blogs = await prisma.orm.content.StaffBlog
             .where({ published: true })
             .include('employee', (e: any) => e.select('firstName', 'lastName', 'avatarUrl', 'publicTitle'))
             .orderBy((b: any) => b.createdAt.desc())
@@ -34,7 +34,7 @@ export default function staffBlogsRouter(prisma: Db = db) {
 
     router.get('/my', requireAuth, async (req: AuthRequest, res) => {
         if (!req.user?.sub) return res.status(401).json({ error: 'Not authenticated' });
-        const blogs = await prisma.orm.public.StaffBlog
+        const blogs = await prisma.orm.content.StaffBlog
             .where({ employeeId: req.user.sub })
             .orderBy((b: any) => b.createdAt.desc())
             .all();
@@ -45,7 +45,7 @@ export default function staffBlogsRouter(prisma: Db = db) {
         if (!req.user?.sub) return res.status(401).json({ error: 'Not authenticated' });
         const parsed = createSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const blog = await prisma.orm.public.StaffBlog.create({
+        const blog = await prisma.orm.content.StaffBlog.create({
             id: newId(),
             updatedAt: ts(),
             employeeId: req.user.sub,
@@ -61,7 +61,7 @@ export default function staffBlogsRouter(prisma: Db = db) {
 
     router.put('/:id', requireAuth, requirePermission('publications.update_own'), async (req: AuthRequest, res) => {
         if (!req.user?.sub) return res.status(401).json({ error: 'Not authenticated' });
-        const blog = await prisma.orm.public.StaffBlog.where({ id: req.params.id }).first();
+        const blog = await prisma.orm.content.StaffBlog.where({ id: req.params.id }).first();
         if (!blog) return res.status(404).json({ error: 'Not found' });
         const ctx = { employeeId: req.user.sub, systemRole: req.user.role };
         const assigned = await isAssigned(ctx, 'publications.update_own', {
@@ -75,13 +75,13 @@ export default function staffBlogsRouter(prisma: Db = db) {
         const payload: any = {};
         for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) payload[k] = v;
         if (parsed.data.title) payload.slug = slugify(parsed.data.title);
-        const updated = await prisma.orm.public.StaffBlog.where({ id: req.params.id }).update(payload);
+        const updated = await prisma.orm.content.StaffBlog.where({ id: req.params.id }).update(payload);
         res.json(updated);
     });
 
     router.delete('/:id', requireAuth, requirePermission('publications.update_own'), async (req: AuthRequest, res) => {
         if (!req.user?.sub) return res.status(401).json({ error: 'Not authenticated' });
-        const blog = await prisma.orm.public.StaffBlog.where({ id: req.params.id }).first();
+        const blog = await prisma.orm.content.StaffBlog.where({ id: req.params.id }).first();
         if (!blog) return res.status(404).json({ error: 'Not found' });
         const ctx = { employeeId: req.user.sub, systemRole: req.user.role };
         const assigned = await isAssigned(ctx, 'publications.update_own', {
@@ -90,7 +90,7 @@ export default function staffBlogsRouter(prisma: Db = db) {
         if (!assigned && !(await hasPermission(ctx, 'publications.review'))) {
             return res.status(403).json({ error: 'Not authorized' });
         }
-        await prisma.orm.public.StaffBlog.where({ id: req.params.id }).delete();
+        await prisma.orm.content.StaffBlog.where({ id: req.params.id }).delete();
         res.json({ ok: true });
     });
 

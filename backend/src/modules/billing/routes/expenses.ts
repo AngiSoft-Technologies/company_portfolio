@@ -49,7 +49,7 @@ export default function expensesRouter(prisma: Db = db) {
         try {
             const canViewAll = await hasPermission(ctx(req), 'expenses.view');
             const { status, mine } = req.query;
-            let query: any = prisma.orm.public.Expense;
+            let query: any = prisma.orm.people.Expense;
             const where: any = {};
             if (!canViewAll || mine === 'true') where.submittedById = req.user!.sub;
             if (status && (STATUSES as readonly string[]).includes(String(status))) where.status = String(status);
@@ -75,7 +75,7 @@ export default function expensesRouter(prisma: Db = db) {
             if (!Number.isFinite(amount) || amount <= 0) {
                 return res.status(400).json({ error: 'amount must be a positive number' });
             }
-            const expense = await prisma.orm.public.Expense.create({
+            const expense = await prisma.orm.people.Expense.create({
                 id: newId(),
                 updatedAt: ts(),
                 title: d.title,
@@ -95,7 +95,7 @@ export default function expensesRouter(prisma: Db = db) {
 
     router.put('/:id', async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.Expense.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Expense.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Expense not found' });
             const isOwner = (existing as any).submittedById === req.user!.sub;
             const canEdit = await hasPermission(ctx(req), 'expenses.update');
@@ -114,7 +114,7 @@ export default function expensesRouter(prisma: Db = db) {
                 if (v === undefined) continue;
                 payload[k] = k === 'amount' ? Number(v) : k === 'currency' ? String(v).toUpperCase() : v;
             }
-            const updated = await prisma.orm.public.Expense.where({ id: existing.id }).update(payload);
+            const updated = await prisma.orm.people.Expense.where({ id: existing.id }).update(payload);
             res.json(updated);
         } catch (err: any) {
             res.status(400).json({ error: err.message });
@@ -123,7 +123,7 @@ export default function expensesRouter(prisma: Db = db) {
 
     router.post('/:id/submit', async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.Expense.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Expense.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Expense not found' });
             const isOwner = (existing as any).submittedById === req.user!.sub;
             const canUpdate = await hasPermission(ctx(req), 'expenses.update');
@@ -131,7 +131,7 @@ export default function expensesRouter(prisma: Db = db) {
             if (String((existing as any).status) !== 'draft') {
                 return res.status(409).json({ error: `Cannot submit from status ${(existing as any).status}` });
             }
-            const updated = await prisma.orm.public.Expense.where({ id: existing.id }).update({ status: 'submitted' });
+            const updated = await prisma.orm.people.Expense.where({ id: existing.id }).update({ status: 'submitted' });
             res.json(updated);
         } catch (err: any) {
             res.status(400).json({ error: err.message });
@@ -142,7 +142,7 @@ export default function expensesRouter(prisma: Db = db) {
         try {
             const parsed = reviewSchema.safeParse(req.body);
             if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-            const existing = await prisma.orm.public.Expense.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Expense.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Expense not found' });
             if (String((existing as any).status) !== 'submitted') {
                 return res.status(409).json({ error: 'Only submitted expenses can be reviewed' });
@@ -168,7 +168,7 @@ export default function expensesRouter(prisma: Db = db) {
                 });
             }
 
-            const updated = await prisma.orm.public.Expense.where({ id: existing.id }).update({
+            const updated = await prisma.orm.people.Expense.where({ id: existing.id }).update({
                 status: parsed.data.decision === 'approved' ? 'approved' : 'rejected',
                 reviewedById: req.user!.sub,
                 reviewedAt: ts(),
@@ -199,12 +199,12 @@ export default function expensesRouter(prisma: Db = db) {
 
     router.post('/:id/mark-paid', requirePermission('expenses.mark_paid'), async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.Expense.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Expense.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Expense not found' });
             if (String((existing as any).status) !== 'approved') {
                 return res.status(409).json({ error: 'Only approved expenses can be marked paid' });
             }
-            const updated = await prisma.orm.public.Expense.where({ id: existing.id }).update({ status: 'paid' });
+            const updated = await prisma.orm.people.Expense.where({ id: existing.id }).update({ status: 'paid' });
             res.json(updated);
         } catch (err: any) {
             res.status(400).json({ error: err.message });
@@ -213,7 +213,7 @@ export default function expensesRouter(prisma: Db = db) {
 
     router.delete('/:id', async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.Expense.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Expense.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Expense not found' });
             const isOwner = (existing as any).submittedById === req.user!.sub;
             const canDelete = await hasPermission(ctx(req), 'expenses.delete');
@@ -221,7 +221,7 @@ export default function expensesRouter(prisma: Db = db) {
             if (!canDelete && !(isOwner && isDraft)) {
                 return res.status(403).json({ error: 'Forbidden' });
             }
-            await prisma.orm.public.Expense.where({ id: existing.id }).delete();
+            await prisma.orm.people.Expense.where({ id: existing.id }).delete();
             res.status(204).send();
         } catch (err: any) {
             res.status(400).json({ error: err.message });

@@ -62,7 +62,7 @@ export default function testimonialsRouter(prisma: Db = db) {
     });
 
     router.get('/featured', async (req, res) => {
-        const featured = await prisma.orm.public.Testimonial
+        const featured = await prisma.orm.content.Testimonial
             .where({ featured: true, confirmed: true, rejected: false })
             .orderBy((t: any) => t.createdAt.desc())
             .limit(10)
@@ -113,9 +113,9 @@ export default function testimonialsRouter(prisma: Db = db) {
         if (!(await canModerate(req, req.params.id, ['ADMIN', 'MARKETING']))) {
             return res.status(403).json({ error: 'Not authorized' });
         }
-        const testimonial = await prisma.orm.public.Testimonial.where({ id: req.params.id }).first();
+        const testimonial = await prisma.orm.content.Testimonial.where({ id: req.params.id }).first();
         if (!testimonial) return res.status(404).json({ error: 'Not found' });
-        const updated = await prisma.orm.public.Testimonial.where({ id: req.params.id })
+        const updated = await prisma.orm.content.Testimonial.where({ id: req.params.id })
             .update({ featured: !testimonial.featured });
         res.json(updated);
     });
@@ -124,7 +124,7 @@ export default function testimonialsRouter(prisma: Db = db) {
         if (!(await canModerate(req, req.params.id, ['ADMIN', 'MARKETING']))) {
             return res.status(403).json({ error: 'Not authorized' });
         }
-        const updated = await prisma.orm.public.Testimonial.where({ id: req.params.id })
+        const updated = await prisma.orm.content.Testimonial.where({ id: req.params.id })
             .update({ confirmed: true, rejected: false, rejectionReason: null });
         res.json(updated);
     });
@@ -134,7 +134,7 @@ export default function testimonialsRouter(prisma: Db = db) {
             return res.status(403).json({ error: 'Not authorized' });
         }
         const { reason } = req.body;
-        const updated = await prisma.orm.public.Testimonial.where({ id: req.params.id })
+        const updated = await prisma.orm.content.Testimonial.where({ id: req.params.id })
             .update({ confirmed: false, rejected: true, rejectionReason: reason || 'Rejected by admin' });
         res.json(updated);
     });
@@ -145,7 +145,7 @@ export default function testimonialsRouter(prisma: Db = db) {
         }
         const { reply } = req.body;
         if (!reply) return res.status(400).json({ error: 'Reply required' });
-        const updated = await prisma.orm.public.Testimonial.where({ id: req.params.id })
+        const updated = await prisma.orm.content.Testimonial.where({ id: req.params.id })
             .update({ adminReply: reply });
         res.json(updated);
     });
@@ -154,16 +154,16 @@ export default function testimonialsRouter(prisma: Db = db) {
         const { visitorKey } = req.body;
         if (!visitorKey) return res.status(400).json({ error: 'Visitor key required' });
         try {
-            const existing = await prisma.orm.public.ReviewReaction
+            const existing = await prisma.orm.content.ReviewReaction
                 .where({ testimonialId: req.params.id, visitorKey })
                 .first();
             if (existing) return res.json({ alreadyReacted: true });
-            await prisma.orm.public.ReviewReaction.create({
+            await prisma.orm.content.ReviewReaction.create({
                 id: newId(),
                 testimonialId: req.params.id,
                 visitorKey
             });
-            const plan = prisma.raw.sql`UPDATE "Testimonial" SET "helpfulCount" = "helpfulCount" + 1 WHERE "id" = ${req.params.id}`
+            const plan = prisma.raw.sql`UPDATE content."Testimonial" SET "helpfulCount" = "helpfulCount" + 1 WHERE "id" = ${req.params.id}`
                 .affectedCount()
                 .build();
             await prisma.runtime().execute(plan);

@@ -62,7 +62,7 @@ export default function paymentsRouter(prisma: Db) {
         const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
         let payments: unknown[] = [];
         try {
-            payments = await prisma.orm.public.Payment
+            payments = await prisma.orm.bookings.Payment
                 .orderBy((p: any) => p.createdAt.desc())
                 .limit(limit)
                 .all();
@@ -103,11 +103,11 @@ export default function paymentsRouter(prisma: Db) {
                 const bookingId: string | null = pi?.metadata?.bookingId || null;
                 try {
                     await prisma.transaction(async (tx) => {
-                        const existing = await tx.orm.public.Payment.where({ providerId: pi.id }).first();
+                        const existing = await tx.orm.bookings.Payment.where({ providerId: pi.id }).first();
                         const metadata = JSON.parse(JSON.stringify(pi));
                         let row: any = existing;
                         if (!existing) {
-                            row = await tx.orm.public.Payment.create({
+                            row = await tx.orm.bookings.Payment.create({
                     id: newId(),
                     updatedAt: ts(),
                                 provider: 'STRIPE' as any,
@@ -122,13 +122,13 @@ export default function paymentsRouter(prisma: Db) {
                                 channelId: null,
                             });
                         } else if (existing.status !== (succeeded ? 'SUCCEEDED' : 'FAILED')) {
-                            row = await tx.orm.public.Payment.where({ id: existing.id })
+                            row = await tx.orm.bookings.Payment.where({ id: existing.id })
                                 .update({ status: succeeded ? 'SUCCEEDED' as any : 'FAILED' as any, metadata });
                         }
                         const activate = succeeded && row?.bookingId && (!existing || existing.status !== 'SUCCEEDED');
                         if (activate) {
                             try {
-                                await tx.orm.public.Booking.where({ id: row.bookingId })
+                                await tx.orm.bookings.Booking.where({ id: row.bookingId })
                                     .update({ depositPaidAt: ts(), status: 'DEPOSIT_PAID' as any });
                             } catch { /* booking may be gone */ }
                         }
@@ -180,7 +180,7 @@ export default function paymentsRouter(prisma: Db) {
             if (!eventType.startsWith('PAYMENT.CAPTURE.')) return;
             const orderId = paypal.orderIdFromCaptureEvent(resource);
             if (!orderId) return;
-            const payment = await prisma.orm.public.Payment.where({ providerId: orderId }).first();
+            const payment = await prisma.orm.bookings.Payment.where({ providerId: orderId }).first();
             if (!payment) {
                 console.warn('PayPal webhook for unknown order ignored', orderId);
                 return;
@@ -220,7 +220,7 @@ export default function paymentsRouter(prisma: Db) {
         if (!orderId || !reference) return res.status(400).json({ error: 'Missing orderId or reference' });
 
         try {
-            const payment = await prisma.orm.public.Payment.where({ providerId: orderId }).first();
+            const payment = await prisma.orm.bookings.Payment.where({ providerId: orderId }).first();
             if (!payment || String(payment.reference || '') !== reference) {
                 return res.status(404).json({ error: 'Payment not found for this order' });
             }
@@ -300,7 +300,7 @@ export default function paymentsRouter(prisma: Db) {
             // allowed to manage it (admin/marketing/manager OR the assigned staff).
             let booking: { id: string; assignedToId?: string | null } | null = null;
             if (bookingId) {
-                booking = await prisma.orm.public.Booking
+                booking = await prisma.orm.bookings.Booking
                     .where({ id: bookingId })
                     .select('id', 'assignedToId')
                     .first();
@@ -318,7 +318,7 @@ export default function paymentsRouter(prisma: Db) {
             // Idempotency: reuse an existing pending intent for the same booking +
             // client key instead of creating a duplicate.
             if (bookingId && idempotencyKey) {
-                const existing = await prisma.orm.public.Payment
+                const existing = await prisma.orm.bookings.Payment
                     .where((p) => p.bookingId.eq(bookingId))
                     .where((p) => p.status.eq('PENDING'))
                     .orderBy((p) => p.createdAt.desc())
@@ -337,7 +337,7 @@ export default function paymentsRouter(prisma: Db) {
                 idempotencyKey: idempotencyKey || '',
             });
             // persist payment in DB (providerId unique; duplicate races are tolerated)
-            await prisma.orm.public.Payment.create({
+            await prisma.orm.bookings.Payment.create({
                     id: newId(),
                     updatedAt: ts(),
                 bookingId: bookingId || null,
@@ -382,7 +382,7 @@ export default function paymentsRouter(prisma: Db) {
 
             let booking: { id: string; assignedToId?: string | null } | null = null;
             if (bookingId) {
-                booking = await prisma.orm.public.Booking
+                booking = await prisma.orm.bookings.Booking
                     .where({ id: bookingId })
                     .select('id', 'assignedToId')
                     .first();
@@ -402,11 +402,11 @@ export default function paymentsRouter(prisma: Db) {
             const paymentReference = reference || generateReference();
             const outcome = await withScopeLock(prisma, `initiate:${bookingId || 'anon'}:${providerId}`, async (tx) => {
                 if (reference) {
-                    const byRef = await tx.orm.public.Payment.where({ reference }).first();
+                    const byRef = await tx.orm.bookings.Payment.where({ reference }).first();
                     if (byRef) return { existing: byRef };
                 }
                 if (bookingId) {
-                    const existing = await tx.orm.public.Payment
+                    const existing = await tx.orm.bookings.Payment
                         .where((p) => p.bookingId.eq(bookingId))
                         .where((p) => p.provider.eq(providerId as any))
                         .where((p) => p.status.eq('PENDING'))
@@ -431,7 +431,7 @@ export default function paymentsRouter(prisma: Db) {
 
                 let row: any = null;
                 try {
-                    row = await tx.orm.public.Payment.create({
+                    row = await tx.orm.bookings.Payment.create({
                     id: newId(),
                     updatedAt: ts(),
                         bookingId: bookingId || null,
@@ -448,9 +448,43 @@ export default function paymentsRouter(prisma: Db) {
                 } catch {
                     // Unique race on reference/providerId → this exact charge was
                     // already initiated; surface the existing row instead.
-                    row = (await tx.orm.public.Payment.where({ reference: paymentReference }).first())
-                        || (await tx.orm.public.Payment.where({ providerId: result.providerId }).first());
+                    row = (await tx.orm.bookings.Payment.where({ reference: paymentReference }).first())
+                        || (await tx.orm.bookings.Payment.where({ providerId: result.providerId }).first());
                     return { existing: row, result };
+                }
+                const providerDetails = JSON.parse(JSON.stringify(result.details || result));
+                if (result.provider === 'PAYPAL') {
+                    const orderId = String(result.providerId || '');
+                    const exists = await tx.orm.finance_paypal.PayPalOrder.where({ orderId } as any).first().catch(() => null);
+                    if (!exists) await tx.orm.finance_paypal.PayPalOrder.create({
+                        id: newId(), orderId, paymentId: row.id, intent: 'CAPTURE', status: 'CREATED',
+                        amount: toMoney(amount), currency, requestId: paymentReference,
+                        createResponse: providerDetails as any, captureResponse: null,
+                        createdAt: ts(), updatedAt: ts(), completedAt: null,
+                    } as any);
+                } else if (result.provider === 'PAYHERO') {
+                    const exists = await tx.orm.finance_payhero.PayHeroCollection.where({ externalReference: paymentReference } as any).first().catch(() => null);
+                    if (!exists) await tx.orm.finance_payhero.PayHeroCollection.create({
+                        id: newId(), paymentId: row.id, externalReference: paymentReference,
+                        providerTransactionId: String(result.providerId || '') || null,
+                        phoneNumber: String(phone || ''), amount: toMoney(amount), currency,
+                        channelId: channelId ? String(channelId) : null, status: 'PENDING',
+                        request: { amount: Number(amount), phone, channelId, reference: paymentReference } as any,
+                        response: providerDetails as any, createdAt: ts(), updatedAt: ts(), completedAt: null,
+                    } as any);
+                } else if (result.provider === 'MPESA') {
+                    const checkoutRequestId = String(result.providerId || '') || null;
+                    const exists = checkoutRequestId
+                        ? await tx.orm.finance_daraja.DarajaStkRequest.where({ checkoutRequestId } as any).first().catch(() => null)
+                        : null;
+                    if (!exists) await tx.orm.finance_daraja.DarajaStkRequest.create({
+                        id: newId(), paymentId: row.id, checkoutRequestId,
+                        merchantRequestId: String(providerDetails?.merchantRequestId || providerDetails?.MerchantRequestID || '') || null,
+                        accountReference: paymentReference, phoneNumber: String(phone || ''),
+                        amount: toMoney(amount), currency, status: 'PENDING', resultCode: null,
+                        resultDescription: null, request: { amount: Number(amount), phone, reference: paymentReference } as any,
+                        response: providerDetails as any, createdAt: ts(), updatedAt: ts(), completedAt: null,
+                    } as any);
                 }
                 return { row, result };
             });
@@ -536,21 +570,21 @@ export default function paymentsRouter(prisma: Db) {
 
             // Match order: providerId (CheckoutRequestID) → our reference →
             // legacy rows whose external_reference only lives inside JSONB.
-            let payment = await prisma.orm.public.Payment
+            let payment = await prisma.orm.bookings.Payment
                 .where({ providerId: cb.checkoutRequestId })
                 .first();
             if (!payment && cb.externalReference) {
-                payment = await prisma.orm.public.Payment
+                payment = await prisma.orm.bookings.Payment
                     .where({ reference: cb.externalReference })
                     .first();
             }
             if (!payment && cb.externalReference) {
-                const plan = prisma.raw.sql`SELECT "id" FROM "Payment" WHERE "provider" = 'PAYHERO' AND "metadata"->>'external_reference' = ${cb.externalReference} LIMIT 1`
-                    .returnsRow({ id: prisma.sql.public.Payment.columns.id })
+                const plan = prisma.raw.sql`SELECT "id" FROM bookings."Payment" WHERE "provider" = 'PAYHERO' AND "metadata"->>'external_reference' = ${cb.externalReference} LIMIT 1`
+                    .returnsRow({ id: prisma.sql.bookings.Payment.columns.id })
                     .build();
                 const rows = await prisma.runtime().query(plan);
                 const id = (rows as any[])[0]?.id;
-                if (id) payment = await prisma.orm.public.Payment.where({ id }).first();
+                if (id) payment = await prisma.orm.bookings.Payment.where({ id }).first();
             }
             if (!payment) {
                 console.warn('PayHero callback for unknown payment ignored', { checkoutRequestId: cb.checkoutRequestId, externalReference: cb.externalReference });
@@ -614,7 +648,7 @@ export default function paymentsRouter(prisma: Db) {
                 eventType: 'mpesa.callback', signatureValid: false,
                 payload: { body: req.body, authMethod: 'SHARED_CALLBACK_TOKEN' }, status: 'RECEIVED',
             }).catch(() => {});
-            const payment = await prisma.orm.public.Payment
+            const payment = await prisma.orm.bookings.Payment
                 .where({ providerId: cb.checkoutRequestId })
                 .first();
             if (!payment && cb.resultCode) {

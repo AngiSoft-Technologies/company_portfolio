@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -63,7 +64,7 @@ function queryable() {
 
 function ormFacade() {
     const publics = new Proxy({}, { get: () => queryable() });
-    return { orm: { public: publics }, transaction: async (fn: any) => fn(ormFacade()) };
+    return { orm: nsOrm(publics), transaction: async (fn: any) => fn(ormFacade()) };
 }
 
 vi.mock('../src/db', () => ({

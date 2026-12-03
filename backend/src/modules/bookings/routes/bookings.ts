@@ -294,7 +294,7 @@ async function fetchBookingForCustomer(
     publicReference: string,
     auth: { token?: string }
 ) {
-    const booking = await prisma.orm.public.Booking
+    const booking = await prisma.orm.bookings.Booking
         .where({ publicReference })
         .include('client', (c) => c.select('id', 'name', 'email', 'phone'))
         .include('files', (f) => f
@@ -384,9 +384,9 @@ export default function bookingsRouter(prisma: Db) {
             safeDetails = withBookingDeposit(safeDetails, deposit);
 
             // upsert client
-            let client = await prisma.orm.public.Client.where({ email }).first();
+            let client = await prisma.orm.core.Client.where({ email }).first();
             if (!client) {
-                client = await prisma.orm.public.Client.create({
+                client = await prisma.orm.core.Client.create({
                     id: newId(),
                     updatedAt: ts(),
                     name: name || '',
@@ -401,7 +401,7 @@ export default function bookingsRouter(prisma: Db) {
             ]);
 
             const booking = await prisma.transaction(async (tx) => {
-                const created = await tx.orm.public.Booking.create({
+                const created = await tx.orm.bookings.Booking.create({
                     id: newId(),
                     updatedAt: ts(),
                     clientId: client!.id,
@@ -443,7 +443,7 @@ export default function bookingsRouter(prisma: Db) {
                 const files = req.files as Express.Multer.File[];
                 if (files && files.length) {
                     for (const f of files) {
-                        await tx.orm.public.File.create({
+                        await tx.orm.storage.File.create({
                             id: newId(),
                             ownerType: 'booking', ownerId: created.id,
                             filename: f.originalname, url: f.path, mime: f.mimetype, size: f.size,
@@ -598,7 +598,7 @@ export default function bookingsRouter(prisma: Db) {
             const bookingUrl = `${frontendBase}/bookings/${encodeURIComponent(booking.publicReference)}?access=${encodeURIComponent(accessToken)}&deposit=1`;
 
             const outcome = await withScopeLock(prisma, `booking-deposit:${booking.id}`, async (tx) => {
-                const prior = await tx.orm.public.Payment
+                const prior = await tx.orm.bookings.Payment
                     .where({ bookingId: booking.id })
                     .orderBy((p: any) => p.createdAt.desc())
                     .limit(50)
@@ -652,7 +652,7 @@ export default function bookingsRouter(prisma: Db) {
                     checkoutUrl: result.checkoutUrl || '',
                 }));
                 try {
-                    row = await tx.orm.public.Payment.create({
+                    row = await tx.orm.bookings.Payment.create({
                         id: newId(),
                         updatedAt: ts(),
                         bookingId: booking.id,
@@ -667,8 +667,8 @@ export default function bookingsRouter(prisma: Db) {
                         metadata,
                     });
                 } catch {
-                    row = (await tx.orm.public.Payment.where({ reference }).first())
-                        || (await tx.orm.public.Payment.where({ providerId: result.providerId }).first());
+                    row = (await tx.orm.bookings.Payment.where({ reference }).first())
+                        || (await tx.orm.bookings.Payment.where({ providerId: result.providerId }).first());
                 }
                 await logBookingEvent(tx as any, {
                     bookingId: booking.id,
@@ -730,7 +730,7 @@ export default function bookingsRouter(prisma: Db) {
         if (!parsed.success) return res.status(400).json({ error: 'Valid email required' });
         try {
             const email = parsed.data.email.trim().toLowerCase();
-            const booking = await prisma.orm.public.Booking
+            const booking = await prisma.orm.bookings.Booking
                 .where({ publicReference: req.params.publicReference })
                 .include('client', (c) => c.select('id', 'email'))
                 .first();
@@ -825,7 +825,7 @@ export default function bookingsRouter(prisma: Db) {
             if (!files || !files.length) return res.status(400).json({ error: 'No files provided' });
             const created: any[] = [];
             for (const f of files) {
-                const rec = await prisma.orm.public.File.create({
+                const rec = await prisma.orm.storage.File.create({
                     id: newId(),
                     ownerType: 'booking', ownerId: booking.id, filename: f.originalname, url: f.path, mime: f.mimetype, size: f.size,
                 });
@@ -877,7 +877,7 @@ export default function bookingsRouter(prisma: Db) {
                 return res.status(409).json({ error: 'Booking cannot be cancelled at this stage' });
             }
             const updated = await prisma.transaction(async (tx) => {
-                const b = await tx.orm.public.Booking.where({ id: booking.id })
+                const b = await tx.orm.bookings.Booking.where({ id: booking.id })
                     .update({ status: 'CANCELLED' as any, currentStage: 'cancelled' });
                 await logBookingEvent(tx as any, {
                     bookingId: booking.id,
@@ -900,7 +900,7 @@ export default function bookingsRouter(prisma: Db) {
     // GET /v1/bookings/staff - bookings assigned to the current staff member
     router.get('/staff', requireAuth, async (req: AuthRequest, res) => {
         try {
-            const bookings = await prisma.orm.public.Booking
+            const bookings = await prisma.orm.bookings.Booking
                 .where({ assignedToId: req.user?.sub })
                 .orderBy((b) => b.createdAt.desc())
                 .include('client', (c) => c.select('id', 'name', 'email'))
@@ -916,7 +916,7 @@ export default function bookingsRouter(prisma: Db) {
     // GET /v1/bookings/admin - all bookings (admin/marketing)
     router.get('/admin', requireAuth, requireAccess('bookings.view_all', ['ADMIN', 'MARKETING']), async (req, res) => {
         try {
-            const bookings = await prisma.orm.public.Booking
+            const bookings = await prisma.orm.bookings.Booking
                 .orderBy((b) => b.createdAt.desc())
                 .include('client', (c) => c.select('id', 'name', 'email'))
                 .include('bookingEvents', (e) => e.orderBy((e2) => e2.createdAt.asc()))
@@ -936,7 +936,7 @@ export default function bookingsRouter(prisma: Db) {
             const parsed = reviewSchema.safeParse(req.body);
             if (!parsed.success) return res.status(400).json({ error: 'Validation failed' });
             const { action, priceEstimate, assignedToId, notes } = parsed.data;
-            const booking = await prisma.orm.public.Booking.where({ id: req.params.id }).first();
+            const booking = await prisma.orm.bookings.Booking.where({ id: req.params.id }).first();
             if (!booking) return res.status(404).json({ error: 'Booking not found' });
             if (!await canMutateBooking(req, booking)) return res.status(403).json({ error: 'Not assigned to this booking' });
 
@@ -945,7 +945,7 @@ export default function bookingsRouter(prisma: Db) {
             else if (action === 'reject') status = 'REJECTED';
 
             const updated = await prisma.transaction(async (tx) => {
-                const reviewed = await tx.orm.public.Booking
+                const reviewed = await tx.orm.bookings.Booking
                     .where({ id: req.params.id })
                     .include('client')
                     .include('assignedTo', (a) => a.select('id', 'firstName', 'lastName', 'email'))
@@ -957,7 +957,7 @@ export default function bookingsRouter(prisma: Db) {
                     });
 
                 if (notes) {
-                    await tx.orm.public.Note.create({
+                    await tx.orm.content.Note.create({
                         id: newId(),
                         bookingId: booking.id,
                         authorId: req.user?.sub || null,
@@ -1001,7 +1001,7 @@ export default function bookingsRouter(prisma: Db) {
     router.patch('/admin/:id/stage', requireAuth, requireAccess('bookings.change_stage', ['ADMIN', 'MARKETING']), async (req, res) => {
         try {
             const { stage } = req.body;
-            const booking = await prisma.orm.public.Booking.where({ id: req.params.id }).first();
+            const booking = await prisma.orm.bookings.Booking.where({ id: req.params.id }).first();
             if (!booking) return res.status(404).json({ error: 'Booking not found' });
             if (!await canMutateBooking(req, booking)) return res.status(403).json({ error: 'Not assigned to this booking' });
             if (!isKnownStage(stage)) {
@@ -1016,7 +1016,7 @@ export default function bookingsRouter(prisma: Db) {
                 });
             }
             const updated = await prisma.transaction(async (tx) => {
-                const b = await tx.orm.public.Booking.where({ id: booking.id }).update({ currentStage: stage });
+                const b = await tx.orm.bookings.Booking.where({ id: booking.id }).update({ currentStage: stage });
                 await logBookingEvent(tx as any, {
                     bookingId: booking.id,
                     type: BOOKING_EVENT_TYPES.STAGE_CHANGED,
@@ -1042,14 +1042,14 @@ export default function bookingsRouter(prisma: Db) {
             if (!(BOOKING_STATUSES as readonly string[]).includes(status)) {
                 return res.status(400).json({ error: 'Unknown status', allowed: BOOKING_STATUSES });
             }
-            const booking0 = await prisma.orm.public.Booking.where({ id: req.params.id }).first();
+            const booking0 = await prisma.orm.bookings.Booking.where({ id: req.params.id }).first();
             if (!booking0) return res.status(404).json({ error: 'Booking not found' });
             if (!await canMutateBooking(req, booking0)) return res.status(403).json({ error: 'Not assigned to this booking' });
-            const booking = await prisma.orm.public.Booking.where({ id: req.params.id }).first();
+            const booking = await prisma.orm.bookings.Booking.where({ id: req.params.id }).first();
             if (!booking) return res.status(404).json({ error: 'Booking not found' });
             const mappedStage = stageForStatus(status, booking.currentStage);
             const updated = await prisma.transaction(async (tx) => {
-                const b = await tx.orm.public.Booking.where({ id: booking.id })
+                const b = await tx.orm.bookings.Booking.where({ id: booking.id })
                     .update({ status: status as any, currentStage: mappedStage });
                 await logBookingEvent(tx as any, {
                     bookingId: booking.id,
@@ -1086,7 +1086,7 @@ export default function bookingsRouter(prisma: Db) {
             const parsed = adminEventSchema.safeParse(req.body);
             if (!parsed.success) return res.status(400).json({ error: 'Validation failed' });
             const { type, title, description, visibility, stage } = parsed.data;
-            const booking = await prisma.orm.public.Booking.where({ id: req.params.id }).first();
+            const booking = await prisma.orm.bookings.Booking.where({ id: req.params.id }).first();
             if (!booking) return res.status(404).json({ error: 'Booking not found' });
             if (!await canMutateBooking(req, booking)) return res.status(403).json({ error: 'Not assigned to this booking' });
             await logBookingEvent(prisma as any, {
@@ -1139,7 +1139,7 @@ async function applyCustomerAction(prisma: Db, booking: any, action: string, bod
                 eventType = BOOKING_EVENT_TYPES.PROGRESS_UPDATED;
         }
         data.currentStage = stage;
-        const b = await tx.orm.public.Booking.where({ id: booking.id }).update(data);
+        const b = await tx.orm.bookings.Booking.where({ id: booking.id }).update(data);
         await logBookingEvent(tx as any, {
             bookingId: booking.id,
             type: eventType,
@@ -1150,7 +1150,7 @@ async function applyCustomerAction(prisma: Db, booking: any, action: string, bod
             actorType: 'client',
             actorId: booking.client.id,
         } as any);
-        return prisma.orm.public.Booking
+        return prisma.orm.bookings.Booking
             .where({ id: booking.id })
             .include('bookingEvents', (e) => e.orderBy((e2) => e2.createdAt.asc()))
             .include('client')

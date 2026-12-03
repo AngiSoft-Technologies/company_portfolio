@@ -30,7 +30,7 @@ export default function pricingPackagesRouter(prisma: Db = db) {
     // Public: published packages only, stable sort.
     router.get('/', async (_req, res) => {
         try {
-            const rows = await prisma.orm.public.PricingPackage
+            const rows = await prisma.orm.content.PricingPackage
                 .where({ published: true })
                 .include('service', (s: any) => s.select('id', 'title', 'slug', 'published'))
                 .orderBy((p: any) => p.sortOrder.asc())
@@ -44,7 +44,7 @@ export default function pricingPackagesRouter(prisma: Db = db) {
     // ── Admin CRUD ──
     router.get('/admin', requireAuth, requirePermission('services.manage_pricing'), async (_req: AuthRequest, res) => {
         try {
-            const rows = await prisma.orm.public.PricingPackage
+            const rows = await prisma.orm.content.PricingPackage
                 .include('service', (s: any) => s.select('id', 'title', 'slug'))
                 .orderBy((p: any) => p.sortOrder.asc())
                 .all();
@@ -74,7 +74,7 @@ export default function pricingPackagesRouter(prisma: Db = db) {
                 sortOrder: data.sortOrder ?? 0,
                 updatedAt: ts(),
             };
-            const created = await prisma.orm.public.PricingPackage.create(payload);
+            const created = await prisma.orm.content.PricingPackage.create(payload);
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -93,7 +93,7 @@ export default function pricingPackagesRouter(prisma: Db = db) {
         const parsed = updateSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
-            const existing = await prisma.orm.public.PricingPackage.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.content.PricingPackage.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Pricing package not found' });
             const data = parsed.data;
             const payload: any = { updatedAt: ts() };
@@ -103,7 +103,7 @@ export default function pricingPackagesRouter(prisma: Db = db) {
                 else if (k === 'currency') payload[k] = String(v).toUpperCase();
                 else payload[k] = v;
             }
-            const updated = await prisma.orm.public.PricingPackage.where({ id: existing.id }).update(payload);
+            const updated = await prisma.orm.content.PricingPackage.where({ id: existing.id }).update(payload);
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -119,9 +119,9 @@ export default function pricingPackagesRouter(prisma: Db = db) {
 
     router.delete('/admin/:id', requireAuth, requirePermission('services.manage_pricing'), async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.PricingPackage.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.content.PricingPackage.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Pricing package not found' });
-            await prisma.orm.public.PricingPackage.where({ id: existing.id }).delete();
+            await prisma.orm.content.PricingPackage.where({ id: existing.id }).delete();
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,

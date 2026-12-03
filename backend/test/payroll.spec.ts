@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest';
 
 /**
@@ -8,8 +9,10 @@ import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest';
 
 const store: Record<string, any[]> = {
     Payslip: [],
+    PayslipLineItem: [],
     PayrollRun: [],
     SalaryStructure: [],
+    SalaryStructureComponent: [],
     Payout: [],
     Employee: [],
     AuditLog: [],
@@ -70,7 +73,9 @@ function queryable(model: string) {
 const ormFacade = () => {
     const publics: Record<string, unknown> = {};
     for (const model of Object.keys(store)) publics[model] = queryable(model);
-    return { orm: { public: publics } };
+    const facade: any = { orm: nsOrm(publics) };
+    facade.transaction = async (fn: any) => fn(facade);
+    return facade;
 };
 
 vi.mock('../src/prisma/db', () => ({
@@ -154,8 +159,12 @@ beforeEach(() => {
     store.Employee.push({ id: STAFF, firstName: 'Ada', lastName: 'Staff', email: 'ada@x.co', phone: '+254700000001' });
     store.Payslip.push({
         id: 'ps_seed', employeeId: STAFF, period: '2026-10', grossAmount: 100000,
-        deductions: [{ label: 'PAYE', amount: 30000 }], netAmount: 70000, currency: 'KES',
+        netAmount: 70000, currency: 'KES',
         status: 'paid', paidAt: new Date(), createdAt: new Date(), updatedAt: new Date(),
+    });
+    store.PayslipLineItem.push({
+        id: 'psl_seed', payslipId: 'ps_seed', kind: 'DEDUCTION', label: 'PAYE',
+        amount: 30000, statutory: true, sortOrder: 0, code: null, createdAt: new Date(),
     });
 });
 
@@ -406,8 +415,11 @@ describe('payroll endpoints', () => {
         expect(Number(slip.grossAmount)).toBe(100000); // 90000 + 10000 housing
         expect(Number(slip.netAmount)).toBe(72400);    // 100000 - 24000 - 3600
         expect(slip.status).toBe('draft');
-        expect(slip.deductions).toHaveLength(2);
-        expect(slip.deductions[0].statutory).toBe(true);
+        const slipLines = store.PayslipLineItem.filter(
+            (l) => l.payslipId === slip.id && l.kind === 'DEDUCTION',
+        );
+        expect(slipLines).toHaveLength(2);
+        expect(slipLines[0].statutory).toBe(true);
     });
 
     it('generate respects payroll run period and draft status', async () => {
@@ -477,11 +489,14 @@ describe('payroll endpoints', () => {
 
         const slip = store.Payslip.find((p) => p.employeeId === STAFF && p.period === '2028-01');
         // Loan kept; stale statutory line replaced by the computed 4-line set
-        expect(slip.deductions).toHaveLength(5);
-        expect(slip.deductions.map((d: any) => d.label)).toEqual(
+        const slipLines = store.PayslipLineItem.filter(
+            (l) => l.payslipId === slip.id && l.kind === 'DEDUCTION',
+        );
+        expect(slipLines).toHaveLength(5);
+        expect(slipLines.map((d: any) => d.label)).toEqual(
             expect.arrayContaining(['Loan recovery', 'SHIF', 'NSSF', 'Housing Levy', 'PAYE']),
         );
-        expect(slip.deductions.find((d: any) => d.label === 'Old PAYE')).toBeUndefined();
+        expect(slipLines.find((d: any) => d.label === 'Old PAYE')).toBeUndefined();
         expect(Number(slip.netAmount)).toBeCloseTo(62366.65, 2);
     });
 

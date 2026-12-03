@@ -47,7 +47,7 @@ export function isWindowOpen(conversation: any, now = Date.now()): boolean {
 
 /** SLA comes from the first enabled routing rule with an `sla` action, else config. */
 export async function computeSlaDue(prisma: Db, channel: string, receivedAt?: string | null): Promise<string> {
-  const rules = await prisma.orm.public.RoutingRule
+  const rules = await prisma.orm.communications.RoutingRule
     .where((r: any) => r.enabled.eq(true))
     .orderBy((r: any) => r.priority.asc())
     .limit(50)
@@ -88,13 +88,13 @@ export async function upsertContact(prisma: Db, input: UpsertContactInput): Prom
   const identity = input.identity;
   let existingIdentity: any = null;
   if (identity?.value) {
-    existingIdentity = await prisma.orm.public.ContactIdentity
+    existingIdentity = await prisma.orm.core.ContactIdentity
       .where({ channel: identity.channel, value: identity.value } as any)
       .first()
       .catch(() => null) as any;
   }
   if (existingIdentity) {
-    const contact = await prisma.orm.public.Contact.where({ id: existingIdentity.contactId } as any).first().catch(() => null) as any;
+    const contact = await prisma.orm.core.Contact.where({ id: existingIdentity.contactId } as any).first().catch(() => null) as any;
     const linkPatch: Record<string, unknown> = {};
     for (const key of ['clientId', 'leadId', 'employeeId'] as const) {
       if (input[key] && !contact?.[key]) linkPatch[key] = input[key];
@@ -104,20 +104,20 @@ export async function upsertContact(prisma: Db, input: UpsertContactInput): Prom
       if (input.company && !contact?.company) linkPatch.company = input.company;
     }
     if (Object.keys(linkPatch).length) {
-      await prisma.orm.public.Contact.where({ id: existingIdentity.contactId }).update({ ...linkPatch, updatedAt: ts() } as any).then(() => undefined, () => undefined);
+      await prisma.orm.core.Contact.where({ id: existingIdentity.contactId }).update({ ...linkPatch, updatedAt: ts() } as any).then(() => undefined, () => undefined);
     }
-    return prisma.orm.public.Contact.where({ id: existingIdentity.contactId }).first() as Promise<any>;
+    return prisma.orm.core.Contact.where({ id: existingIdentity.contactId }).first() as Promise<any>;
   }
 
   let contact: any = null;
   const linkKeys = ['clientId', 'leadId', 'employeeId'] as const;
   for (const key of linkKeys) {
     if (!input[key]) continue;
-    contact = await prisma.orm.public.Contact.where({ [key]: input[key] } as any).first().catch(() => null) as any;
+    contact = await prisma.orm.core.Contact.where({ [key]: input[key] } as any).first().catch(() => null) as any;
     if (contact) break;
   }
   if (!contact) {
-    contact = await prisma.orm.public.Contact.create({
+    contact = await prisma.orm.core.Contact.create({
       id: newId(),
       name: input.name ?? null,
       company: input.company ?? null,
@@ -131,7 +131,7 @@ export async function upsertContact(prisma: Db, input: UpsertContactInput): Prom
   }
   if (identity?.value) {
     try {
-      await prisma.orm.public.ContactIdentity.create({
+      await prisma.orm.core.ContactIdentity.create({
         id: newId(),
         contactId: contact.id,
         channel: identity.channel,
@@ -142,9 +142,9 @@ export async function upsertContact(prisma: Db, input: UpsertContactInput): Prom
       } as any);
     } catch {
       // Concurrent webhook created the identity first; reuse it.
-      const raced = await prisma.orm.public.ContactIdentity
+      const raced = await prisma.orm.core.ContactIdentity
         .where({ channel: identity.channel, value: identity.value } as any).first().catch(() => null) as any;
-      if (raced?.contactId && raced.contactId !== contact.id) contact = await prisma.orm.public.Contact.where({ id: raced.contactId }).first() as any;
+      if (raced?.contactId && raced.contactId !== contact.id) contact = await prisma.orm.core.Contact.where({ id: raced.contactId }).first() as any;
     }
   }
   return contact;
@@ -164,7 +164,7 @@ export type UpsertConversationInput = {
 };
 
 export async function upsertConversation(prisma: Db, input: UpsertConversationInput): Promise<any> {
-  const existing = await prisma.orm.public.Conversation
+  const existing = await prisma.orm.communications.Conversation
     .where({ accountId: input.accountId, externalThreadId: input.externalThreadId } as any)
     .first()
     .catch(() => null) as any;
@@ -181,10 +181,10 @@ export async function upsertConversation(prisma: Db, input: UpsertConversationIn
     if (input.subject && !existing.subject) patch.subject = input.subject;
     if (input.status) patch.status = input.status;
     if (!existing.slaDueAt) patch.slaDueAt = await computeSlaDue(prisma, input.channel, input.sentAt);
-    const updated = await prisma.orm.public.Conversation.where({ id: existing.id }).update(patch as any).catch(() => null) as any;
+    const updated = await prisma.orm.communications.Conversation.where({ id: existing.id }).update(patch as any).catch(() => null) as any;
     return updated ?? existing;
   }
-  return prisma.orm.public.Conversation.create({
+  return prisma.orm.communications.Conversation.create({
     id: newId(),
     accountId: input.accountId,
     contactId: input.contactId ?? null,
@@ -223,12 +223,12 @@ export type UpsertMessageInput = {
 export async function upsertMessage(prisma: Db, input: UpsertMessageInput): Promise<{ message: any; created: boolean }> {
   const externalId = input.providerMessageId ?? (input.dedupeKey ? `local:${input.dedupeKey}` : null);
   if (externalId) {
-    const existing = await prisma.orm.public.ConversationMessage
+    const existing = await prisma.orm.communications.ConversationMessage
       .where({ providerMessageId: externalId } as any).first().catch(() => null) as any;
     if (existing) return { message: existing, created: false };
   }
   const now = ts();
-  const message = await prisma.orm.public.ConversationMessage.create({
+  const message = await prisma.orm.communications.ConversationMessage.create({
     id: newId(),
     conversationId: input.conversationId,
     providerMessageId: externalId,
@@ -309,15 +309,15 @@ export async function addConversationParticipant(
   role = 'WATCHER',
   actorId?: string | null,
 ): Promise<void> {
-  const existing = await prisma.orm.public.ConversationParticipant
+  const existing = await prisma.orm.communications.ConversationParticipant
     .where({ conversationId, employeeId } as any).first().catch(() => null) as any;
   if (existing) {
     if (existing.role !== role) {
-      await prisma.orm.public.ConversationParticipant.where({ id: existing.id }).update({ role } as any).then(() => undefined, () => undefined);
+      await prisma.orm.communications.ConversationParticipant.where({ id: existing.id }).update({ role } as any).then(() => undefined, () => undefined);
     }
     return;
   }
-  await prisma.orm.public.ConversationParticipant.create({
+  await prisma.orm.communications.ConversationParticipant.create({
     id: newId(), conversationId, employeeId, role, createdAt: ts(),
   } as any).then(() => undefined, () => undefined);
   if (actorId) {
@@ -329,7 +329,7 @@ export async function addConversationParticipant(
 }
 
 export async function applyRoutingRules(prisma: Db, conversation: any, message: any, contact?: any): Promise<any[]> {
-  const rules = await prisma.orm.public.RoutingRule
+  const rules = await prisma.orm.communications.RoutingRule
     .where((r: any) => r.enabled.eq(true))
     .orderBy((r: any) => r.priority.asc())
     .limit(50)
@@ -371,14 +371,14 @@ export async function applyRoutingRules(prisma: Db, conversation: any, message: 
       }
     }
     if (actions.create_lead && contact?.id) {
-      const identity = await prisma.orm.public.ContactIdentity
+      const identity = await prisma.orm.core.ContactIdentity
         .where({ contactId: contact.id } as any).first().catch(() => null) as any;
       const email = String(identity?.value ?? '');
       const existingLead = email
-        ? await prisma.orm.public.Lead.where((l: any) => l.email.eq(email)).first().catch(() => null) as any
+        ? await prisma.orm.crm.Lead.where((l: any) => l.email.eq(email)).first().catch(() => null) as any
         : null;
       if (!existingLead && email) {
-        await prisma.orm.public.Lead.create({
+        await prisma.orm.crm.Lead.create({
           id: newId(),
           name: String(contact.name ?? 'Communication lead'),
           email,
@@ -391,11 +391,11 @@ export async function applyRoutingRules(prisma: Db, conversation: any, message: 
       }
     }
     if (actions.create_ticket) {
-      const existingTicket = await prisma.orm.public.SupportTicket
+      const existingTicket = await prisma.orm.crm.SupportTicket
         .where((t: any) => t.subject.eq(`Conversation ${conversation.id}`))
         .first().catch(() => null) as any;
       if (!existingTicket) {
-        await prisma.orm.public.SupportTicket.create({
+        await prisma.orm.crm.SupportTicket.create({
           id: newId(),
           clientId: contact?.clientId ?? null,
           subject: `Conversation ${conversation.id}`,
@@ -415,7 +415,7 @@ export async function applyRoutingRules(prisma: Db, conversation: any, message: 
     if (tags.length) metadata.tags = tags;
     patch.metadata = metadata as any;
     patch.updatedAt = ts();
-    await prisma.orm.public.Conversation.where({ id: conversation.id }).update(patch as any).then(() => undefined, () => undefined);
+    await prisma.orm.communications.Conversation.where({ id: conversation.id }).update(patch as any).then(() => undefined, () => undefined);
     for (const result of results) {
       await logAudit({
         action: 'communications.routing.applied', entity: 'Conversation', entityId: conversation.id,
@@ -440,7 +440,7 @@ export type OutboundInput = {
  * approved template mirrored with status APPROVED).
  */
 export async function assertOutboundAllowed(prisma: Db, conversation: any, input: OutboundInput): Promise<{ provider: string; account: any; connection: any; useTemplate: boolean }> {
-  const account = await prisma.orm.public.CommunicationAccount
+  const account = await prisma.orm.communications.CommunicationAccount
     .where({ id: conversation.accountId } as any)
     .include('connection')
     .first().catch(() => null) as any;
@@ -461,7 +461,7 @@ export async function assertOutboundAllowed(prisma: Db, conversation: any, input
         'WINDOW_CLOSED',
       );
     }
-    const template = await prisma.orm.public.CommunicationTemplate
+    const template = await prisma.orm.communications.CommunicationTemplate
       .where((t: any) => t.name.eq(String(input.templateName)))
       .first().catch(() => null) as any;
     if (!template || String(template.status ?? '').toUpperCase() !== 'APPROVED') {
@@ -482,7 +482,7 @@ export async function recordOutboundMessage(prisma: Db, input: {
   result?: unknown;
 }): Promise<any> {
   const now = ts();
-  const message = await prisma.orm.public.ConversationMessage.create({
+  const message = await prisma.orm.communications.ConversationMessage.create({
     id: newId(),
     conversationId: input.conversationId,
     providerMessageId: input.providerMessageId ?? null,
@@ -497,7 +497,7 @@ export async function recordOutboundMessage(prisma: Db, input: {
     createdAt: now,
     metadata: (input.result ? { providerResult: input.result } : null) as any,
   } as any);
-  await prisma.orm.public.Conversation.where({ id: input.conversationId }).update({
+  await prisma.orm.communications.Conversation.where({ id: input.conversationId }).update({
     lastMessageAt: now, lastMessagePreview: input.bodyText.slice(0, 240), updatedAt: now,
   } as any).then(() => undefined, () => undefined);
   if (input.actorId) {
@@ -528,9 +528,9 @@ export async function generateAiDraft(prisma: Db, conversationId: string, actorI
   if (getConfig('COMMUNICATIONS_AI_DRAFTS_ENABLED', 'true') !== 'true') {
     throw new ConversationRuleError('AI drafts are disabled', 'AI_DISABLED');
   }
-  const conversation = await prisma.orm.public.Conversation.where({ id: conversationId } as any).first().catch(() => null) as any;
+  const conversation = await prisma.orm.communications.Conversation.where({ id: conversationId } as any).first().catch(() => null) as any;
   if (!conversation) throw new ConversationRuleError('Conversation not found', 'NOT_FOUND');
-  const messages = await prisma.orm.public.ConversationMessage
+  const messages = await prisma.orm.communications.ConversationMessage
     .where({ conversationId } as any).orderBy((m: any) => m.createdAt.asc()).limit(20).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
   const config = await aiProvider.loadAIConfig(prisma);
   if (!config.config.enabled || !config.config.apiKey) {
@@ -554,7 +554,7 @@ export async function generateAiDraft(prisma: Db, conversationId: string, actorI
   ], { maxTokens: 500, temperature: 0.3 });
 
   const now = ts();
-  const message = await prisma.orm.public.ConversationMessage.create({
+  const message = await prisma.orm.communications.ConversationMessage.create({
     id: newId(), conversationId, direction: 'INTERNAL', senderType: 'AI', senderId: null,
     bodyText: draft.slice(0, 6000), deliveryStatus: 'DRAFT', sentAt: now, createdAt: now,
     metadata: { aiAssisted: true, autoSent: false, model: config.config.model, requestedBy: actorId ?? null } as any,

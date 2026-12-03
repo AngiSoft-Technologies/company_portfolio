@@ -112,9 +112,9 @@ async function main() {
 
   let createdProjects = 0;
   for (const p of PROJECTS) {
-    const existing = await prisma.orm.public.Project.where({ slug: p.slug }).first();
+    const existing = await prisma.orm.projects.Project.where({ slug: p.slug }).first();
     if (existing) { console.log(`  = project "${p.slug}" exists, skipping`); continue; }
-    await prisma.orm.public.Project.create({
+    await prisma.orm.projects.Project.create({
       id: newId(),
       updatedAt: ts(),
       title: p.title,
@@ -135,9 +135,9 @@ async function main() {
 
   let createdSolutions = 0;
   for (const s of SOLUTIONS) {
-    const existing = await prisma.orm.public.Solution.where({ slug: s.slug }).first();
+    const existing = await prisma.orm.content.Solution.where({ slug: s.slug }).first();
     if (existing) { console.log(`  = solution "${s.slug}" exists, skipping`); continue; }
-    await prisma.orm.public.Solution.create({
+    await prisma.orm.content.Solution.create({
       id: newId(),
       updatedAt: ts(),
       name: s.name,

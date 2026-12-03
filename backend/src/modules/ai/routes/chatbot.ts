@@ -195,11 +195,11 @@ export default function chatbotRouter(prisma: Db) {
 
   const fetchArrayOverlapIds = async (model: 'Project' | 'BlogPost', column: 'techStack' | 'tags', values: string[]): Promise<string[]> => {
     const plan = model === 'Project'
-      ? prisma.raw.sql`SELECT "id" FROM "Project" WHERE "techStack" && ${param(values, { codecId: 'pg/text-array@1' })}`
-          .returnsRow({ id: prisma.sql.public.Project.columns.id })
+      ? prisma.raw.sql`SELECT "id" FROM projects."Project" WHERE "techStack" && ${param(values, { codecId: 'pg/text-array@1' })}`
+          .returnsRow({ id: prisma.sql.projects.Project.columns.id })
           .build()
-      : prisma.raw.sql`SELECT "id" FROM "BlogPost" WHERE "tags" && ${param(values, { codecId: 'pg/text-array@1' })}`
-          .returnsRow({ id: prisma.sql.public.BlogPost.columns.id })
+      : prisma.raw.sql`SELECT "id" FROM content."BlogPost" WHERE "tags" && ${param(values, { codecId: 'pg/text-array@1' })}`
+          .returnsRow({ id: prisma.sql.content.BlogPost.columns.id })
           .build();
     const rows = await prisma.runtime().query(plan);
     return (rows as any[]).map((r) => r.id);
@@ -459,7 +459,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
     ] = await Promise.all([
       topics.services || topics.booking
         ? (async () => {
-            let q: any = prisma.orm.public.Service.where({ published: true });
+            let q: any = prisma.orm.content.Service.where({ published: true });
             if (serviceFilter) q = q.where(serviceFilter);
             const rows = await q
               .orderBy((s: any) => s.updatedAt.desc())
@@ -475,7 +475,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         : Promise.resolve([]),
       topics.projects
         ? (async () => {
-            let q: any = prisma.orm.public.Project.where({ published: true });
+            let q: any = prisma.orm.projects.Project.where({ published: true });
             const exprs: any[] = [];
             if (projectFilter) exprs.push(projectFilter);
             if (projectTechIds.length) exprs.push((p: any) => p.id.in(projectTechIds));
@@ -493,7 +493,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         : Promise.resolve([]),
       topics.blog
         ? (async () => {
-            let q: any = prisma.orm.public.BlogPost.where({ published: true });
+            let q: any = prisma.orm.content.BlogPost.where({ published: true });
             const exprs: any[] = [];
             if (blogFilter) exprs.push(blogFilter);
             if (blogTagIds.length) exprs.push((b: any) => b.id.in(blogTagIds));
@@ -507,7 +507,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         : Promise.resolve([]),
       topics.faq
         ? (async () => {
-            let q: any = prisma.orm.public.Faq.where({ published: true });
+            let q: any = prisma.orm.content.Faq.where({ published: true });
             if (faqFilter) q = q.where(faqFilter);
             return q
               .orderBy((f: any) => f.order.asc())
@@ -518,7 +518,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         : Promise.resolve([]),
       topics.testimonials
         ? (async () => {
-            let q: any = prisma.orm.public.Testimonial.where({ confirmed: true });
+            let q: any = prisma.orm.content.Testimonial.where({ confirmed: true });
             if (testimonialFilter) q = q.where(testimonialFilter);
             return q
               .orderBy((t: any) => t.createdAt.desc())
@@ -529,7 +529,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         : Promise.resolve([]),
       topics.team
         ? (async () => {
-            let q: any = prisma.orm.public.Employee
+            let q: any = prisma.orm.identity.Employee
               .where((e: any) => e.acceptedAt.isNotNull())
               .where((e: any) => e.bio.isNotNull());
             if (teamFilter) q = q.where(teamFilter);
@@ -542,7 +542,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         : Promise.resolve([]),
       topics.services
         ? (async () => {
-            let q: any = prisma.orm.public.ServiceCategory.where({ published: true });
+            let q: any = prisma.orm.content.ServiceCategory.where({ published: true });
             if (categoryFilter) q = q.where(categoryFilter);
             return q
               .orderBy((c: any) => c.order.asc())
@@ -813,7 +813,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
     let relevantServices: any[] = [];
     for (const [keyword, category] of Object.entries(keywords)) {
       if (message.includes(keyword)) {
-        const services = await prisma.orm.public.Service
+        const services = await prisma.orm.content.Service
           .where({ published: true })
           .where((s: any) => or(
             s.category.ilike(`%${category}%`),
@@ -850,7 +850,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         // stable placeholder email (derived from the device fingerprint)
         // keeps threading intact until they choose to share real details.
         let conversation = conversationId
-          ? await prisma.orm.public.ChatConversation.where({ id: conversationId }).first()
+          ? await prisma.orm.content.ChatConversation.where({ id: conversationId }).first()
           : null;
 
         // Never attach a new device to an existing conversation just because
@@ -874,7 +874,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         const resolvedPhone = visitorPhone ?? conversation?.visitorPhone ?? null;
 
         if (!conversation) {
-          conversation = await prisma.orm.public.ChatConversation.create({
+          conversation = await prisma.orm.content.ChatConversation.create({
             id: newId(),
             updatedAt: ts(),
             visitorName: resolvedName,
@@ -883,7 +883,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
             deviceFingerprint: deviceFingerprint ?? null
           });
         } else if (deviceFingerprint || visitorPhone || visitorName) {
-          await prisma.orm.public.ChatConversation.where({ id: conversation.id }).update({
+          await prisma.orm.content.ChatConversation.where({ id: conversation.id }).update({
             deviceFingerprint: deviceFingerprint || conversation.deviceFingerprint,
             visitorPhone: visitorPhone || conversation.visitorPhone,
             visitorName: visitorName || conversation.visitorName,
@@ -891,7 +891,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         }
 
         // Save user message
-        await prisma.orm.public.ChatMessage.create({
+        await prisma.orm.content.ChatMessage.create({
           id: newId(),
           conversationId: conversation.id,
           sender: 'visitor',
@@ -900,7 +900,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
 
         // Get conversation history — last 20 messages give the agent real
         // conversational memory without bloating the prompt.
-        const history = await prisma.orm.public.ChatMessage
+        const history = await prisma.orm.content.ChatMessage
           .where({ conversationId: conversation.id })
           .orderBy((m: any) => m.createdAt.asc())
           .limit(20)
@@ -929,14 +929,14 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
             contactInfo = contactSetting?.value ?? null;
           }
           const handoffMessage = buildHandoffMessage(contactInfo);
-          await prisma.orm.public.ChatMessage.create({
+          await prisma.orm.content.ChatMessage.create({
             id: newId(),
             conversationId: conversation.id,
             sender: 'bot',
             message: handoffMessage
           });
 
-          await prisma.orm.public.ChatConversation.where({ id: conversation.id }).update({
+          await prisma.orm.content.ChatConversation.where({ id: conversation.id }).update({
             status: 'escalated',
             intent: 'support'
           });
@@ -985,7 +985,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         const recommendations = await getRecommendations(message, prisma).catch(() => []);
 
         // Save bot response
-        await prisma.orm.public.ChatMessage.create({
+        await prisma.orm.content.ChatMessage.create({
           id: newId(),
           conversationId: conversation.id,
           sender: 'bot',
@@ -1008,7 +1008,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
           }
         }
 
-        await prisma.orm.public.ChatConversation.where({ id: conversation.id }).update({
+        await prisma.orm.content.ChatConversation.where({ id: conversation.id }).update({
           intent
         });
 
@@ -1050,7 +1050,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
       // neither a UUID nor contact details can widen access to another visitor.
       const filters = conversationAccessFilters(historyInput);
 
-      const conversations = await prisma.orm.public.ChatConversation
+      const conversations = await prisma.orm.content.ChatConversation
         .where((c: any) => and(...filters.map((f) => f(c))))
         .include('chatMessages', (m: any) => m.orderBy((x: any) => x.createdAt.asc()))
         .orderBy((c: any) => c.updatedAt.desc())
@@ -1087,7 +1087,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
     try {
       const { id } = req.params;
 
-      const conversation = await prisma.orm.public.ChatConversation
+      const conversation = await prisma.orm.content.ChatConversation
         .where({ id })
         .include('chatMessages', (m: any) => m.orderBy((x: any) => x.createdAt.asc()))
         .first();
@@ -1114,17 +1114,17 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
       if (!text || text.length > 5000) {
         return res.status(400).json({ error: 'message is required (max 5000 chars)' });
       }
-      const conversation = await prisma.orm.public.ChatConversation.where({ id }).first();
+      const conversation = await prisma.orm.content.ChatConversation.where({ id }).first();
       if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
 
-      const created = await prisma.orm.public.ChatMessage.create({
+      const created = await prisma.orm.content.ChatMessage.create({
         id: newId(),
         conversationId: id,
         sender: 'agent',
         message: text,
       });
       // A human reply re-opens the conversation for the visitor.
-      await prisma.orm.public.ChatConversation.where({ id }).update({
+      await prisma.orm.content.ChatConversation.where({ id }).update({
         status: 'open',
         updatedAt: ts(),
       });
@@ -1142,7 +1142,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
 
       const skip = (Number(page) - 1) * Number(limit);
 
-      let query: any = prisma.orm.public.ChatConversation;
+      let query: any = prisma.orm.content.ChatConversation;
       if (status !== 'all') query = query.where({ status: String(status) });
       const conversations = await query
         .include('chatMessages', (m: any) => m.orderBy((x: any) => x.createdAt.desc()).limit(1))
@@ -1151,7 +1151,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         .offset(skip)
         .all();
 
-      let countQuery: any = prisma.orm.public.ChatConversation;
+      let countQuery: any = prisma.orm.content.ChatConversation;
       if (status !== 'all') countQuery = countQuery.where({ status: String(status) });
       const total = await countQuery
         .aggregate((a: any) => ({ n: a.count() }))
@@ -1190,7 +1190,7 @@ Be proactive like a great consultant: anticipate the visitor's next need, sugges
         payload.quality = rating;
       }
 
-      const updated = await prisma.orm.public.ChatConversation.where({ id }).update(payload);
+      const updated = await prisma.orm.content.ChatConversation.where({ id }).update(payload);
 
       res.json(updated);
     } catch (error) {

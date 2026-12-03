@@ -6,6 +6,7 @@ import { newId, ts } from '../../../prisma/db';
 import { requireAuth, AuthRequest } from '../../../shared/middleware/auth';
 import { requireAccess } from '../../../shared/middleware/roles';
 import { logAudit } from '../../../shared/services/audit';
+import { enqueueOutboxJob } from '../../../shared/services/outbox';
 import { sendMail as sendSystemMail } from '../../../shared/services/email';
 import { getConfig } from '../../../shared/services/runtimeConfig';
 import { assertAccountAccess, canAccessAccount } from '../services/access';
@@ -64,7 +65,7 @@ export default function communicationsEmailRouter(prisma: Db) {
     };
     if (req.query.error || !state || !code) return returnToEmail('error');
 
-    const connections = await prisma.orm.public.ProviderConnection
+    const connections = await prisma.orm.system.ProviderConnection
       .where({ domain: 'COMMUNICATIONS', provider: 'ZOHO_MAIL' } as any).all()
       .then((rows: any[]) => rows, () => [] as any[]) as any[];
     const now = Date.now();
@@ -79,7 +80,7 @@ export default function communicationsEmailRouter(prisma: Db) {
     if (!connection) return returnToEmail('invalid_state');
 
     // Consume state before the exchange so replayed callbacks cannot reuse it.
-    await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
+    await prisma.orm.system.ProviderConnection.where({ id: connection.id }).update({
       config: { ...(connection.config ?? {}), oauthState: null, oauthStartedAt: null } as any,
       updatedAt: ts(),
     } as any);
@@ -112,17 +113,17 @@ export default function communicationsEmailRouter(prisma: Db) {
   async function startOAuth(req: AuthRequest, res: any, body: { connectionId?: string } = {}) {
     const connectionId = body.connectionId || (req.query.connectionId ? String(req.query.connectionId) : undefined);
     let connection: any = connectionId
-      ? await prisma.orm.public.ProviderConnection.where({ id: connectionId, domain: 'COMMUNICATIONS', provider: 'ZOHO_MAIL' } as any).first().catch(() => null) as any
+      ? await prisma.orm.system.ProviderConnection.where({ id: connectionId, domain: 'COMMUNICATIONS', provider: 'ZOHO_MAIL' } as any).first().catch(() => null) as any
       : null;
     if (!connection) {
-      connection = await prisma.orm.public.ProviderConnection.create({
+      connection = await prisma.orm.system.ProviderConnection.create({
         id: newId(), domain: 'COMMUNICATIONS', provider: 'ZOHO_MAIL',
         name: 'Zoho Mail', status: 'DRAFT', environment: 'LIVE',
         config: {} as any, createdById: req.user?.sub ?? null, createdAt: ts(), updatedAt: ts(),
       } as any);
     }
     const state = crypto.randomBytes(24).toString('hex');
-    await prisma.orm.public.ProviderConnection.where({ id: connection.id }).update({
+    await prisma.orm.system.ProviderConnection.where({ id: connection.id }).update({
       config: { ...(connection.config ?? {}), oauthState: state, oauthStartedAt: new Date().toISOString() } as any, updatedAt: ts(),
     } as any);
     const authorizationUrl = buildZohoAuthorizeUrl({ state });
@@ -176,22 +177,22 @@ export default function communicationsEmailRouter(prisma: Db) {
     const input = sendSchema.parse(req.body);
     let account: any;
     if (input.accountId) {
-      account = await prisma.orm.public.CommunicationAccount.where({ id: input.accountId } as any).first().catch(() => null) as any;
+      account = await prisma.orm.communications.CommunicationAccount.where({ id: input.accountId } as any).first().catch(() => null) as any;
     } else {
-      account = await prisma.orm.public.CommunicationAccount.where({ connectionId: input.connectionId } as any).first().catch(() => null) as any;
+      account = await prisma.orm.communications.CommunicationAccount.where({ connectionId: input.connectionId } as any).first().catch(() => null) as any;
     }
     if (!account || account.provider !== 'ZOHO_MAIL') return res.status(404).json({ error: 'Zoho mail account not found' });
     try {
       await assertAccountAccess(prisma, req.user, account.id, input.from ? 'send_as' : 'respond');
       if (input.from) {
-        const identity = await prisma.orm.public.EmailSendAsIdentity
+        const identity = await prisma.orm.communications_zoho.EmailSendAsIdentity
           .where({ accountId: account.id, email: input.from } as any).first().catch(() => null) as any;
         if (!identity || String(identity.status).toUpperCase() !== 'VERIFIED') {
           return res.status(400).json({ error: 'Send-as identity must be verified before use' });
         }
       }
       if (input.scheduledAt && Date.parse(input.scheduledAt) > Date.now()) {
-        const draft = await prisma.orm.public.EmailDraft.create({
+        const draft = await prisma.orm.communications_zoho.EmailDraft.create({
           id: newId(), accountId: account.id, conversationId: null,
           toAddresses: Array.isArray(input.to) ? input.to : [input.to],
           ccAddresses: Array.isArray(input.cc) ? input.cc : input.cc ? [input.cc] : [],
@@ -200,6 +201,10 @@ export default function communicationsEmailRouter(prisma: Db) {
           body: JSON.stringify({ scheduledAt: input.scheduledAt, body: input.body, html: input.html, from: input.from }),
           status: 'SCHEDULED', createdById: req.user?.sub ?? null, createdAt: ts(), updatedAt: ts(),
         } as any);
+        await enqueueOutboxJob(prisma, {
+          jobType: 'communications.zoho.email.send', dedupeKey: `zoho-email-draft:${draft.id}`,
+          payload: { draftId: draft.id }, availableAt: ts(input.scheduledAt),
+        });
         await logAudit({
           actorId: req.user?.sub, actorRole: req.user?.role as any,
           action: 'communications.email.schedule', entity: 'EmailDraft', entityId: draft.id,
@@ -254,7 +259,7 @@ export default function communicationsEmailRouter(prisma: Db) {
 
   router.get('/drafts', requireAccess('communications.email.compose', ['ADMIN', 'MANAGER', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
     const accountId = req.query.accountId ? String(req.query.accountId) : undefined;
-    let drafts = await prisma.orm.public.EmailDraft
+    let drafts = await prisma.orm.communications_zoho.EmailDraft
       .orderBy((d: any) => d.updatedAt.desc()).limit(200).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
     if (accountId) drafts = drafts.filter((draft) => draft.accountId === accountId);
     const allowed: any[] = [];
@@ -274,11 +279,17 @@ export default function communicationsEmailRouter(prisma: Db) {
       const storedBody = body.status === 'SCHEDULED'
         ? JSON.stringify({ scheduledAt: body.scheduledAt, body: body.body ?? '' })
         : (body.body ?? '');
-      const draft = await prisma.orm.public.EmailDraft.create({
+      const draft = await prisma.orm.communications_zoho.EmailDraft.create({
         id: newId(), accountId: body.accountId, conversationId: body.conversationId ?? null,
         toAddresses: body.toAddresses, ccAddresses: body.ccAddresses, subject: body.subject ?? null,
         body: storedBody, status: body.status, createdById: req.user?.sub ?? null, createdAt: ts(), updatedAt: ts(),
       } as any);
+      if (body.status === 'SCHEDULED' && body.scheduledAt) {
+        await enqueueOutboxJob(prisma, {
+          jobType: 'communications.zoho.email.send', dedupeKey: `zoho-email-draft:${draft.id}`,
+          payload: { draftId: draft.id }, availableAt: ts(body.scheduledAt),
+        });
+      }
       await logAudit({
         actorId: req.user?.sub, actorRole: req.user?.role as any,
         action: 'communications.email.draft.create', entity: 'EmailDraft', entityId: draft.id,
@@ -293,7 +304,7 @@ export default function communicationsEmailRouter(prisma: Db) {
 
   router.get('/send-as', requireAccess('communications.email.send_as', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
     const accountId = req.query.accountId ? String(req.query.accountId) : undefined;
-    let identities = await prisma.orm.public.EmailSendAsIdentity
+    let identities = await prisma.orm.communications_zoho.EmailSendAsIdentity
       .orderBy((i: any) => i.createdAt.desc()).all().then((rows: any[]) => rows, () => [] as any[]) as any[];
     if (accountId) identities = identities.filter((i) => i.accountId === accountId);
     const allowed: any[] = [];
@@ -307,22 +318,22 @@ export default function communicationsEmailRouter(prisma: Db) {
     const body = z.object({ accountId: z.string().min(1), email: z.string().email(), displayName: z.string().optional().nullable() }).parse(req.body);
     try {
       await assertAccountAccess(prisma, req.user, body.accountId, 'send_as');
-      const existing = await prisma.orm.public.EmailSendAsIdentity
+      const existing = await prisma.orm.communications_zoho.EmailSendAsIdentity
         .where({ accountId: body.accountId, email: body.email } as any).first().catch(() => null) as any;
       if (existing) return res.status(409).json({ error: 'Send-as identity already exists' });
-      const identity = await prisma.orm.public.EmailSendAsIdentity.create({
+      const identity = await prisma.orm.communications_zoho.EmailSendAsIdentity.create({
         id: newId(), accountId: body.accountId, email: body.email, displayName: body.displayName ?? null,
         status: 'PENDING', createdAt: ts(), updatedAt: ts(),
       } as any);
       const token = crypto.randomBytes(32).toString('hex');
-      let employeeEmail = await prisma.orm.public.EmployeeEmail.where({ email: body.email } as any).first().catch(() => null) as any;
+      let employeeEmail = await prisma.orm.people.EmployeeEmail.where({ email: body.email } as any).first().catch(() => null) as any;
       if (!employeeEmail && req.user?.sub) {
-        employeeEmail = await prisma.orm.public.EmployeeEmail.create({
+        employeeEmail = await prisma.orm.people.EmployeeEmail.create({
           id: newId(), employeeId: req.user.sub, email: body.email, isPrimary: false,
           verificationTokenHash: tokenHash(token), source: 'send_as', createdAt: ts(), updatedAt: ts(),
         } as any).catch(() => null);
       } else if (employeeEmail) {
-        await prisma.orm.public.EmployeeEmail.where({ id: employeeEmail.id }).update({
+        await prisma.orm.people.EmployeeEmail.where({ id: employeeEmail.id }).update({
           verificationTokenHash: tokenHash(token), updatedAt: ts(),
         } as any).then(() => undefined, () => undefined);
       }
@@ -349,22 +360,22 @@ export default function communicationsEmailRouter(prisma: Db) {
 
   router.post('/send-as/:id/verify', requireAccess('communications.email.send_as', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
     const body = z.object({ token: z.string().min(10) }).parse(req.body);
-    const identity = await prisma.orm.public.EmailSendAsIdentity.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const identity = await prisma.orm.communications_zoho.EmailSendAsIdentity.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!identity) return res.status(404).json({ error: 'Not found' });
     try {
       await assertAccountAccess(prisma, req.user, String(identity.accountId), 'send_as');
     } catch {
       return res.status(403).json({ error: 'Not authorized' });
     }
-    const employeeEmail = await prisma.orm.public.EmployeeEmail.where({ email: identity.email } as any).first().catch(() => null) as any;
+    const employeeEmail = await prisma.orm.people.EmployeeEmail.where({ email: identity.email } as any).first().catch(() => null) as any;
     if (!employeeEmail?.verificationTokenHash || employeeEmail.verificationTokenHash !== tokenHash(body.token)) {
       await logAudit({ actorId: req.user?.sub, action: 'communications.email.send_as.verify_failed', entity: 'EmailSendAsIdentity', entityId: identity.id });
       return res.status(400).json({ error: 'Invalid verification token' });
     }
-    const updated = await prisma.orm.public.EmailSendAsIdentity.where({ id: identity.id }).update({
+    const updated = await prisma.orm.communications_zoho.EmailSendAsIdentity.where({ id: identity.id }).update({
       status: 'VERIFIED', verifiedAt: ts(), updatedAt: ts(),
     } as any);
-    await prisma.orm.public.EmployeeEmail.where({ id: employeeEmail.id }).update({
+    await prisma.orm.people.EmployeeEmail.where({ id: employeeEmail.id }).update({
       verifiedAt: ts(), verificationTokenHash: null, updatedAt: ts(),
     } as any);
     await logAudit({

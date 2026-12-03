@@ -8,7 +8,7 @@ export async function findEmployeeByEmail(prisma: Db, emailRaw: unknown) {
   const email = normalizeEmail(emailRaw);
   if (!email) return null;
   // Primary/canonical first
-  const byPrimary = await prisma.orm.public.Employee.where({ email } as any).first();
+  const byPrimary = await prisma.orm.identity.Employee.where({ email } as any).first();
   if (byPrimary) return byPrimary;
   // Normalized EmployeeEmail table (may be absent in partial test mocks)
   try {
@@ -20,9 +20,9 @@ export async function findEmployeeByEmail(prisma: Db, emailRaw: unknown) {
   } catch {}
   // Legacy additionalEmails array (best effort for schemas/migrations in transition)
   try {
-    const candidates = await prisma.orm.public.Employee.select('id', 'email', 'additionalEmails', 'passwordHash', 'role', 'firstName', 'lastName', 'twoFactorEnabled', 'twoFactorSecret', 'mfaRequired').all();
+    const candidates = await prisma.orm.identity.Employee.select('id', 'email', 'additionalEmails', 'passwordHash', 'role', 'firstName', 'lastName', 'twoFactorEnabled', 'twoFactorSecret', 'mfaRequired').all();
     const hit = (candidates as any[]).find((e) => Array.isArray(e.additionalEmails) && e.additionalEmails.map(normalizeEmail).includes(email));
-    if (hit) return prisma.orm.public.Employee.where({ id: hit.id } as any).first();
+    if (hit) return prisma.orm.identity.Employee.where({ id: hit.id } as any).first();
   } catch {}
   return null;
 }

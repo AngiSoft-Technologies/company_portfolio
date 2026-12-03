@@ -36,7 +36,7 @@ export default function officesRouter(prisma: Db = db) {
     // Public: published offices only, stable sort.
     router.get('/', async (_req, res) => {
         try {
-            const rows = await prisma.orm.public.Office
+            const rows = await prisma.orm.people.Office
                 .where({ published: true })
                 .orderBy((o: any) => o.sortOrder.asc())
                 .all();
@@ -49,7 +49,7 @@ export default function officesRouter(prisma: Db = db) {
     // ── Admin CRUD ──
     router.get('/admin', requireAuth, requirePermission('pages.update_contact'), async (_req: AuthRequest, res) => {
         try {
-            const rows = await prisma.orm.public.Office
+            const rows = await prisma.orm.people.Office
                 .orderBy((o: any) => o.sortOrder.asc())
                 .all();
             res.json(rows);
@@ -79,7 +79,7 @@ export default function officesRouter(prisma: Db = db) {
                 sortOrder: data.sortOrder ?? 0,
                 updatedAt: ts(),
             };
-            const created = await prisma.orm.public.Office.create(payload);
+            const created = await prisma.orm.people.Office.create(payload);
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -98,7 +98,7 @@ export default function officesRouter(prisma: Db = db) {
         const parsed = updateSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
-            const existing = await prisma.orm.public.Office.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Office.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Office not found' });
             const data = parsed.data;
             const payload: any = { updatedAt: ts() };
@@ -108,7 +108,7 @@ export default function officesRouter(prisma: Db = db) {
                 else if (k === 'sortOrder') payload[k] = Number(v);
                 else payload[k] = v;
             }
-            const updated = await prisma.orm.public.Office.where({ id: existing.id }).update(payload);
+            const updated = await prisma.orm.people.Office.where({ id: existing.id }).update(payload);
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -124,9 +124,9 @@ export default function officesRouter(prisma: Db = db) {
 
     router.delete('/admin/:id', requireAuth, requirePermission('pages.update_contact'), async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.Office.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Office.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Office not found' });
-            await prisma.orm.public.Office.where({ id: existing.id }).delete();
+            await prisma.orm.people.Office.where({ id: existing.id }).delete();
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,

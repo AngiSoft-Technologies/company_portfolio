@@ -20,13 +20,13 @@ export async function deriveAttendanceForDate(
     const dayStart = (d: string) => ts(`${d}T00:00:00.000Z`);
     const weekday = new Date(`${workDate}T00:00:00.000Z`).getUTCDay();
 
-    const holiday = await prisma.orm.public.Holiday
+    const holiday = await prisma.orm.people.Holiday
         .where({ date: dayStart(workDate) })
         .first();
     const isHoliday = !!holiday && !(holiday as any).isHalfDay;
 
-    const employees = await prisma.orm.public.Employee.all();
-    const schedules = isHoliday ? [] : await prisma.orm.public.WorkSchedule
+    const employees = await prisma.orm.identity.Employee.all();
+    const schedules = isHoliday ? [] : await prisma.orm.people.WorkSchedule
         .where((s: any) => s.weekday.eq(weekday))
         .all();
     const working = new Map<string, boolean>(
@@ -37,12 +37,12 @@ export async function deriveAttendanceForDate(
     let absentCreated = 0;
     let skipped = 0;
     for (const emp of employees as any[]) {
-        const existing = await prisma.orm.public.AttendanceRecord
+        const existing = await prisma.orm.people.AttendanceRecord
             .where({ employeeId: emp.id, workDate: dayStart(workDate) })
             .first();
         if (existing) { skipped += 1; continue; }
         if (isHoliday) {
-            await prisma.orm.public.AttendanceRecord.create({
+            await prisma.orm.people.AttendanceRecord.create({
                 id: newId(),
                 employeeId: emp.id,
                 workDate: dayStart(workDate),
@@ -53,7 +53,7 @@ export async function deriveAttendanceForDate(
             });
             holidayMarked += 1;
         } else if (working.get(emp.id) === true) {
-            await prisma.orm.public.AttendanceRecord.create({
+            await prisma.orm.people.AttendanceRecord.create({
                 id: newId(),
                 employeeId: emp.id,
                 workDate: dayStart(workDate),

@@ -10,7 +10,7 @@ import {
 } from './pipelineRules';
 
 export type Opportunity = Omit<
-  Models.public_Opportunity,
+  Models.crm_Opportunity,
   'lead' | 'client' | 'booking' | 'assignedTo' | 'quotes'
 >;
 
@@ -76,14 +76,14 @@ export async function listOpportunities(
   if (filters.leadId) where.leadId = filters.leadId;
   if (filters.assignedToId) where.assignedToId = filters.assignedToId;
 
-  let query = prisma.orm.public.Opportunity;
+  let query = prisma.orm.crm.Opportunity;
   if (Object.keys(where).length > 0) query = query.where(where);
   const rows = await query.orderBy((o) => o.createdAt.desc()).all();
   return rows as unknown as Opportunity[];
 }
 
 export async function getOpportunity(prisma: Db, id: string): Promise<Opportunity | null> {
-  const row = await prisma.orm.public.Opportunity.where({ id }).first();
+  const row = await prisma.orm.crm.Opportunity.where({ id }).first();
   return (row as Opportunity | null) ?? null;
 }
 
@@ -101,7 +101,7 @@ export async function createOpportunity(
   }
 
   const id = newId();
-  const created = await prisma.orm.public.Opportunity.create({
+  const created = await prisma.orm.crm.Opportunity.create({
     id,
     publicReference: referenceFor(id),
     title,
@@ -128,7 +128,7 @@ export async function updateOpportunity(
   id: string,
   input: UpdateOpportunityInput,
 ): Promise<Opportunity> {
-  const existing = await prisma.orm.public.Opportunity.where({ id }).first();
+  const existing = await prisma.orm.crm.Opportunity.where({ id }).first();
   if (!existing) throw crmError(404, 'Opportunity not found');
 
   const patch: Partial<Opportunity> = { updatedAt: ts() };
@@ -167,12 +167,12 @@ export async function updateOpportunity(
     patch.probability = input.probability;
   }
 
-  const updated = await prisma.orm.public.Opportunity.where({ id }).update(patch);
+  const updated = await prisma.orm.crm.Opportunity.where({ id }).update(patch);
   return updated as Opportunity;
 }
 
 export async function deleteOpportunity(prisma: Db, id: string): Promise<void> {
-  const existing = await prisma.orm.public.Opportunity.where({ id }).first();
+  const existing = await prisma.orm.crm.Opportunity.where({ id }).first();
   if (!existing) throw crmError(404, 'Opportunity not found');
-  await prisma.orm.public.Opportunity.where({ id }).delete();
+  await prisma.orm.crm.Opportunity.where({ id }).delete();
 }

@@ -25,13 +25,13 @@ export default function communicationsOverviewRouter(prisma: Db) {
     const since = ts(Date.now() - 24 * 60 * 60 * 1000);
     const soon = ts(Date.now() + 7 * 24 * 60 * 60 * 1000);
     const [connections, accounts, conversations, events, grants, templates, rules] = await Promise.all([
-      prisma.orm.public.ProviderConnection.where({ domain: 'COMMUNICATIONS' } as any).all().then((rows: any[]) => rows, () => [] as any[]),
-      prisma.orm.public.CommunicationAccount.all().then((rows: any[]) => rows, () => [] as any[]),
-      prisma.orm.public.Conversation.all().then((rows: any[]) => rows, () => [] as any[]),
-      prisma.orm.public.ProviderEvent.where({ domain: 'COMMUNICATIONS' } as any).all().then((rows: any[]) => rows, () => [] as any[]),
-      prisma.orm.public.CommunicationGrant.all().then((rows: any[]) => rows, () => [] as any[]),
-      prisma.orm.public.CommunicationTemplate.all().then((rows: any[]) => rows, () => [] as any[]),
-      prisma.orm.public.RoutingRule.all().then((rows: any[]) => rows, () => [] as any[]),
+      prisma.orm.system.ProviderConnection.where({ domain: 'COMMUNICATIONS' } as any).all().then((rows: any[]) => rows, () => [] as any[]),
+      prisma.orm.communications.CommunicationAccount.all().then((rows: any[]) => rows, () => [] as any[]),
+      prisma.orm.communications.Conversation.all().then((rows: any[]) => rows, () => [] as any[]),
+      prisma.orm.system.ProviderEvent.where({ domain: 'COMMUNICATIONS' } as any).all().then((rows: any[]) => rows, () => [] as any[]),
+      prisma.orm.communications.CommunicationGrant.all().then((rows: any[]) => rows, () => [] as any[]),
+      prisma.orm.communications.CommunicationTemplate.all().then((rows: any[]) => rows, () => [] as any[]),
+      prisma.orm.communications.RoutingRule.all().then((rows: any[]) => rows, () => [] as any[]),
     ]);
 
     const openConversations = conversations.filter((c: any) => String(c.status).toUpperCase() === 'OPEN');
@@ -69,8 +69,8 @@ export default function communicationsOverviewRouter(prisma: Db) {
         templatesPendingApproval: templates.filter((t: any) => ['DRAFT', 'PENDING_APPROVAL'].includes(String(t.status))).length,
         enabledRules: rules.filter((r: any) => r.enabled).length,
         grantsExpiringSoon: grants.filter((g: any) => g.expiresAt && tsMs(g.expiresAt) <= tsMs(soon)).length,
-        drafts: await countRows(prisma.orm.public.EmailDraft.where((d: any) => d.status.eq('DRAFT'))),
-        scheduledSends: await countRows(prisma.orm.public.EmailDraft.where((d: any) => d.status.eq('SCHEDULED'))),
+        drafts: await countRows(prisma.orm.communications_zoho.EmailDraft.where((d: any) => d.status.eq('DRAFT'))),
+        scheduledSends: await countRows(prisma.orm.communications_zoho.EmailDraft.where((d: any) => d.status.eq('SCHEDULED'))),
       },
       providerHealth: byProvider,
       capabilityMatrix: listCapabilityMatrix(),

@@ -38,7 +38,7 @@ export default function rolesRouter() {
     const requireStaffAssign = [requireAuth, requireAccess('staff.assign_permissions', ['ADMIN'])];
 
     const audit = async (req: AuthRequest, action: string, entity: string, entityId?: string) => {
-        await prisma.orm.public.AuditLog.create({
+        await prisma.orm.security.AuditLog.create({
             id: newId(),
             actorId: req.user?.sub ?? null,
             actorRole: (req.user?.role as any) ?? null,
@@ -49,7 +49,7 @@ export default function rolesRouter() {
     };
 
     router.get('/permissions', ...requireRoleAdmin, async (_req: AuthRequest, res) => {
-        const permissions = await prisma.orm.public.Permission.orderBy((p) => p.key.asc()).all();
+        const permissions = await prisma.orm.identity.Permission.orderBy((p) => p.key.asc()).all();
         res.json(permissions);
     });
 
@@ -70,11 +70,11 @@ export default function rolesRouter() {
     });
 
     router.get('/', ...requireRoleAdmin, async (_req: AuthRequest, res) => {
-        const roles = await prisma.orm.public.AppRole
+        const roles = await prisma.orm.identity.AppRole
             .orderBy((r) => r.key.asc())
             .include('rolePermissions', (rp) => rp.include('permission'))
             .all();
-        const counts = await prisma.orm.public.EmployeeRoleAssignment
+        const counts = await prisma.orm.identity.EmployeeRoleAssignment
             .groupBy('roleId')
             .aggregate((a) => ({ n: a.count() }));
         const countMap = new Map(counts.map((c: any) => [c.roleId, c.n]));
@@ -92,20 +92,20 @@ export default function rolesRouter() {
         const parsed = roleSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const { permissionKeys, ...data } = parsed.data;
-        const role = await prisma.orm.public.AppRole.create({
+        const role = await prisma.orm.identity.AppRole.create({
             id: newId(),
             updatedAt: ts(),
             key: data.key,
             name: data.name,
             description: data.description ?? null,
         });
-        const permissions = await prisma.orm.public.Permission
+        const permissions = await prisma.orm.identity.Permission
             .where((p) => p.key.in(canonicalKeys(permissionKeys)))
             .all();
         await prisma.transaction(async (tx) => {
             for (const permission of permissions) {
                 try {
-                    await tx.orm.public.RolePermission.create({ roleId: role.id, permissionId: permission.id });
+                    await tx.orm.identity.RolePermission.create({ roleId: role.id, permissionId: permission.id });
                 } catch { /* skipDuplicates */ }
             }
         });
@@ -119,20 +119,20 @@ export default function rolesRouter() {
         const parsed = roleSchema.partial({ key: true }).safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const { permissionKeys, ...data } = parsed.data;
-        const role = await prisma.orm.public.AppRole.where({ id: req.params.id }).update({
+        const role = await prisma.orm.identity.AppRole.where({ id: req.params.id }).update({
             ...(data.key !== undefined ? { key: data.key } : {}),
             ...(data.name !== undefined ? { name: data.name } : {}),
             ...(data.description !== undefined ? { description: data.description } : {}),
         });
         if (permissionKeys) {
-            await prisma.orm.public.RolePermission.where({ roleId: (role as any).id }).deleteAndCount();
-            const permissions = await prisma.orm.public.Permission
+            await prisma.orm.identity.RolePermission.where({ roleId: (role as any).id }).deleteAndCount();
+            const permissions = await prisma.orm.identity.Permission
                 .where((p) => p.key.in(canonicalKeys(permissionKeys)))
                 .all();
             await prisma.transaction(async (tx) => {
                 for (const permission of permissions) {
                     try {
-                        await tx.orm.public.RolePermission.create({ roleId: (role as any).id, permissionId: permission.id });
+                        await tx.orm.identity.RolePermission.create({ roleId: (role as any).id, permissionId: permission.id });
                     } catch { /* skipDuplicates */ }
                 }
             });
@@ -147,11 +147,11 @@ export default function rolesRouter() {
         const parsed = assignmentSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const assignment = await prisma.transaction(async (tx) => {
-            const existing = await tx.orm.public.EmployeeRoleAssignment
+            const existing = await tx.orm.identity.EmployeeRoleAssignment
                 .where({ employeeId: parsed.data.employeeId, roleId: parsed.data.roleId })
                 .first();
             if (existing) return existing;
-            return tx.orm.public.EmployeeRoleAssignment.create({
+            return tx.orm.identity.EmployeeRoleAssignment.create({
                 id: newId(),
                 employeeId: parsed.data.employeeId,
                 roleId: parsed.data.roleId,
@@ -164,7 +164,7 @@ export default function rolesRouter() {
     });
 
     router.delete('/assignments/:id', ...requireStaffAssign, async (req: AuthRequest, res) => {
-        const assignment = await prisma.orm.public.EmployeeRoleAssignment.where({ id: req.params.id }).delete();
+        const assignment = await prisma.orm.identity.EmployeeRoleAssignment.where({ id: req.params.id }).delete();
         clearPermissionCache((assignment as any).employeeId);
         clearEffectiveCache((assignment as any).employeeId);
         await audit(req, 'role.unassign', 'EmployeeRoleAssignment', (assignment as any).id);

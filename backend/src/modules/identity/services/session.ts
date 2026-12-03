@@ -16,7 +16,7 @@ export async function issueSession(
   const access = signAccessToken({ sub: employee.id, role: employee.role });
   const refresh = createRefreshToken();
   const expiresAt = ts(Date.now() + 30 * 24 * 60 * 60 * 1000);
-  await prisma.orm.public.RefreshToken.create({
+  await prisma.orm.identity.RefreshToken.create({
     id: newId(),
     token: hashToken(refresh),
     employeeId: employee.id,

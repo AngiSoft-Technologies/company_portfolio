@@ -234,9 +234,9 @@ export async function ingestMetaLeadEvent(prisma: Db, payload: any, opts: { conn
       const email = String(fields.email ?? fields.email_address ?? '').trim();
       if (!email) throw new ProviderConfigurationError('Meta lead event has no email field; refusing to create a placeholder lead');
 
-      const existingLead = await prisma.orm.public.Lead
+      const existingLead = await prisma.orm.crm.Lead
         .where((l: any) => l.email.eq(email)).first().catch(() => null) as any;
-      const lead = existingLead ?? await prisma.orm.public.Lead.create({
+      const lead = existingLead ?? await prisma.orm.crm.Lead.create({
         id: newId(), name: String(fields.full_name ?? fields.name ?? email), email,
         phone: fields.phone ?? null, source: `meta_lead_ads:${value.form_id ?? 'unknown'}`,
         status: 'new', notes: `Meta lead form ${value.form_id ?? leadgenId}`,
@@ -249,8 +249,8 @@ export async function ingestMetaLeadEvent(prisma: Db, payload: any, opts: { conn
         identity: { channel: 'EMAIL', value: email, externalId: leadgenId, metadata: { leadgenId, formId: value.form_id ?? null } },
       });
       const connection = opts.connectionId
-        ? await prisma.orm.public.ProviderConnection.where({ id: opts.connectionId } as any).first().catch(() => null) as any
-        : await prisma.orm.public.ProviderConnection
+        ? await prisma.orm.system.ProviderConnection.where({ id: opts.connectionId } as any).first().catch(() => null) as any
+        : await prisma.orm.system.ProviderConnection
           .where({ domain: 'COMMUNICATIONS', provider: network } as any).first().catch(() => null) as any;
       if (!connection) throw new ProviderConfigurationError(`No ${network} provider connection available for lead routing`);
       const account = await resolveMetaAccount(prisma, connection, value.page_id ? String(value.page_id) : null);
@@ -883,7 +883,7 @@ export async function replyToMetaItem(prisma: Db, input: {
 
 /** Assistive social reply drafts only. Never sends, and logs the assistance. */
 export async function generateSocialReplyDraft(prisma: Db, conversationId: string, actorId?: string | null) {
-  const conversation = await prisma.orm.public.Conversation.where({ id: conversationId } as any).first().catch(() => null) as any;
+  const conversation = await prisma.orm.communications.Conversation.where({ id: conversationId } as any).first().catch(() => null) as any;
   if (!conversation) throw new ProviderConfigurationError('Conversation not found');
   if (!['META_FACEBOOK', 'META_INSTAGRAM'].includes(String(conversation.channel))) {
     throw new ProviderCapabilityError(String(conversation.channel), 'respond', 'Social reply drafts are only available for Meta Facebook/Instagram conversations');

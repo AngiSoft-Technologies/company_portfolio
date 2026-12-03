@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import Redis, { type RedisOptions } from 'ioredis';
 import type { Db } from '../../../db';
 import { ts, tsMs, newId } from '../../../prisma/db';
+import { ormModel } from '../../../prisma/modelNamespace';
 import { getRedisUrl, redisConnectionOptions } from '../../../shared/services/redis';
 import { createNotification } from '../../notifications/services/notifications';
 import { loadAIConfig, aiComplete } from '../../ai/services/aiProvider';
@@ -61,7 +62,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 async function countWhere(prisma: Db, model: string, crit?: Record<string, unknown>): Promise<number> {
     try {
-        const q: any = (prisma.orm.public as any)[model];
+        const q: any = ormModel(prisma, model);
         if (!q) return 0;
         return crit ? await q.where(crit).count() : await q.count();
     } catch {
@@ -71,7 +72,7 @@ async function countWhere(prisma: Db, model: string, crit?: Record<string, unkno
 
 async function recentRows(prisma: Db, model: string, limit = 20, orderField = 'createdAt'): Promise<any[]> {
     try {
-        const q: any = (prisma.orm.public as any)[model];
+        const q: any = ormModel(prisma, model);
         if (!q) return [];
         return (await q.orderBy((r: any) => r[orderField].desc()).limit(limit).all()) ?? [];
     } catch {
@@ -565,7 +566,7 @@ function evaluateOutput(output: AgentOutput, proactive: { emailsSent: number; re
 /** Owner-facing recipients: SUPER_ADMIN + ADMIN employees get the report. */
 async function notifyOwners(prisma: Db, agent: any, run: any, output: AgentOutput): Promise<void> {
     try {
-        const admins = (await prisma.orm.public.Employee
+        const admins = (await prisma.orm.identity.Employee
             .orderBy((e: any) => e.createdAt.asc())
             .limit(200)
             .all()) as any[];
@@ -638,12 +639,12 @@ async function runAgentUnclaimed(
         try {
             const cfg = (agent.config && typeof agent.config === 'object' ? { ...agent.config } : {}) as any;
             cfg.activeTask = task;
-            await prisma.orm.public.Agent.where({ id: agent.id }).update({ config: cfg, updatedAt: ts() });
+            await prisma.orm.system.Agent.where({ id: agent.id }).update({ config: cfg, updatedAt: ts() });
             await writeAgentStatus(agent.key, { currentTask: task, state: 'working' });
         } catch { /* status is best-effort */ }
     }
 
-    const run = await prisma.orm.public.AgentRun.create({
+    const run = await prisma.orm.system.AgentRun.create({
         id: newId(),
         agentId: agent.id,
         agentKey: agent.key,
@@ -678,7 +679,7 @@ async function runAgentUnclaimed(
         }
         const durationMs = Date.now() - started;
         output.quality = evaluateOutput(output, proactive, durationMs);
-        const finished = await prisma.orm.public.AgentRun
+        const finished = await prisma.orm.system.AgentRun
             .where({ id: run.id })
             .update({
                 status: 'success',
@@ -688,7 +689,7 @@ async function runAgentUnclaimed(
             });
         const isEvent = trigger === 'event';
         const cadenceMs = (def?.scheduleMinutes ?? agent.scheduleMinutes ?? 1440) * 60 * 1000;
-        await prisma.orm.public.Agent
+        await prisma.orm.system.Agent
             .where({ id: agent.id })
             .update({
                 lastRunAt: ts(),
@@ -733,12 +734,12 @@ async function runAgentUnclaimed(
             durationMs,
         };
         // Preserve the partial evidence instead of losing it on hard failures.
-        const failed = await prisma.orm.public.AgentRun
+        const failed = await prisma.orm.system.AgentRun
             .where({ id: run.id })
             .update({ status: 'failed', error: message, output: partial as any, finishedAt: ts() });
         const isEvent = trigger === 'event';
         const cadenceMs = (def?.scheduleMinutes ?? agent.scheduleMinutes ?? 1440) * 60 * 1000;
-        await prisma.orm.public.Agent
+        await prisma.orm.system.Agent
             .where({ id: agent.id })
             .update({
                 lastRunAt: ts(),
@@ -767,7 +768,7 @@ async function clearActiveTask(prisma: Db, agent: any): Promise<void> {
     try {
         const cfg = (agent.config && typeof agent.config === 'object' ? { ...agent.config } : {}) as any;
         delete cfg.activeTask;
-        await prisma.orm.public.Agent.where({ id: agent.id }).update({ config: cfg, updatedAt: ts() });
+        await prisma.orm.system.Agent.where({ id: agent.id }).update({ config: cfg, updatedAt: ts() });
         await writeAgentStatus(agent.key, { currentTask: null, state: 'idle' });
     } catch { /* best-effort */ }
 }

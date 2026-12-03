@@ -49,7 +49,7 @@ export default function leaveRequestsRouter(prisma: Db = db) {
         try {
             const canViewAll = await hasPermission(ctx(req), 'leave.view');
             const { status, mine, employeeId } = req.query;
-            let query: any = prisma.orm.public.LeaveRequest;
+            let query: any = prisma.orm.people.LeaveRequest;
             const where: any = {};
             if (!canViewAll || mine === 'true') where.employeeId = req.user!.sub;
             else if (employeeId) where.employeeId = String(employeeId);
@@ -76,7 +76,7 @@ export default function leaveRequestsRouter(prisma: Db = db) {
             if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
             const days = leaveDays(parsed.data.startDate, parsed.data.endDate);
             if (days <= 0) return res.status(400).json({ error: 'endDate must be on or after startDate' });
-            const leave = await prisma.orm.public.LeaveRequest.create({
+            const leave = await prisma.orm.people.LeaveRequest.create({
                 id: newId(),
                 updatedAt: ts(),
                 employeeId: req.user!.sub,
@@ -94,7 +94,7 @@ export default function leaveRequestsRouter(prisma: Db = db) {
 
     router.post('/:id/cancel', async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.LeaveRequest.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.LeaveRequest.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Leave request not found' });
             const isOwner = (existing as any).employeeId === req.user!.sub;
             const canViewAll = await hasPermission(ctx(req), 'leave.view');
@@ -102,7 +102,7 @@ export default function leaveRequestsRouter(prisma: Db = db) {
             if (!['pending', 'approved'].includes(String((existing as any).status))) {
                 return res.status(409).json({ error: `Cannot cancel from status ${(existing as any).status}` });
             }
-            const updated = await prisma.orm.public.LeaveRequest.where({ id: existing.id }).update({ status: 'cancelled' });
+            const updated = await prisma.orm.people.LeaveRequest.where({ id: existing.id }).update({ status: 'cancelled' });
             res.json(updated);
         } catch (err: any) {
             res.status(400).json({ error: err.message });
@@ -113,7 +113,7 @@ export default function leaveRequestsRouter(prisma: Db = db) {
         try {
             const parsed = reviewSchema.safeParse(req.body);
             if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-            const existing = await prisma.orm.public.LeaveRequest.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.LeaveRequest.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Leave request not found' });
             if (String((existing as any).status) !== 'pending') {
                 return res.status(409).json({ error: 'Only pending requests can be reviewed' });
@@ -139,7 +139,7 @@ export default function leaveRequestsRouter(prisma: Db = db) {
                 });
             }
 
-            const updated = await prisma.orm.public.LeaveRequest.where({ id: existing.id }).update({
+            const updated = await prisma.orm.people.LeaveRequest.where({ id: existing.id }).update({
                 status: parsed.data.decision === 'approved' ? 'approved' : 'rejected',
                 reviewedById: req.user!.sub,
                 reviewedAt: ts(),

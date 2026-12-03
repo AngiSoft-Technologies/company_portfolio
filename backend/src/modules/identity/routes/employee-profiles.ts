@@ -50,7 +50,7 @@ export default function employeeProfilesRouter(prisma: Db = db) {
     };
 
     const audit = async (req: AuthRequest, action: string, entity: string, entityId?: string) => {
-        await prisma.orm.public.AuditLog.create({
+        await prisma.orm.security.AuditLog.create({
             id: newId(),
             actorId: req.user?.sub ?? null,
             actorRole: (req.user?.role ?? null) as any,
@@ -61,7 +61,7 @@ export default function employeeProfilesRouter(prisma: Db = db) {
     };
 
     router.get('/portfolio/admin', requireAuth, requireAccess('staff.view', ['ADMIN', 'HR', 'MANAGER']), async (_req: AuthRequest, res) => {
-        const items = await prisma.orm.public.EmployeePortfolioItem
+        const items = await prisma.orm.people.EmployeePortfolioItem
             .include('employee', (e: any) => e.select('id', 'firstName', 'lastName', 'username', 'email'))
             .orderBy([(i: any) => i.employeeId.asc(), (i: any) => i.order.asc()])
             .all();
@@ -69,7 +69,7 @@ export default function employeeProfilesRouter(prisma: Db = db) {
     });
 
     router.get('/portfolio/:employeeId', async (req, res) => {
-        const items = await prisma.orm.public.EmployeePortfolioItem
+        const items = await prisma.orm.people.EmployeePortfolioItem
             .where({ employeeId: req.params.employeeId, published: true })
             .orderBy([
                 (i: any) => i.featured.desc(),
@@ -85,7 +85,7 @@ export default function employeeProfilesRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const employeeId = parsed.data.employeeId || req.user?.sub;
         if (!employeeId || !canManageEmployee(req, employeeId)) return res.status(403).json({ error: 'Not authorized' });
-        const item = await prisma.orm.public.EmployeePortfolioItem.create({
+        const item = await prisma.orm.people.EmployeePortfolioItem.create({
             id: newId(),
             updatedAt: ts(),
             employeeId,
@@ -107,29 +107,29 @@ export default function employeeProfilesRouter(prisma: Db = db) {
     });
 
     router.put('/portfolio/:id', requireAuth, requirePermission('profile.update_own'), async (req: AuthRequest, res) => {
-        const item = await prisma.orm.public.EmployeePortfolioItem.where({ id: req.params.id }).first();
+        const item = await prisma.orm.people.EmployeePortfolioItem.where({ id: req.params.id }).first();
         if (!item) return res.status(404).json({ error: 'Not found' });
         if (!canManageEmployee(req, item.employeeId)) return res.status(403).json({ error: 'Not authorized' });
         const parsed = portfolioSchema.partial().safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const payload: any = {};
         for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) payload[k] = v;
-        const updated = await prisma.orm.public.EmployeePortfolioItem.where({ id: item.id }).update(payload);
+        const updated = await prisma.orm.people.EmployeePortfolioItem.where({ id: item.id }).update(payload);
         await audit(req, 'employeePortfolio.update', 'EmployeePortfolioItem', updated?.id);
         res.json(updated);
     });
 
     router.delete('/portfolio/:id', requireAuth, requirePermission('profile.update_own'), async (req: AuthRequest, res) => {
-        const item = await prisma.orm.public.EmployeePortfolioItem.where({ id: req.params.id }).first();
+        const item = await prisma.orm.people.EmployeePortfolioItem.where({ id: req.params.id }).first();
         if (!item) return res.status(404).json({ error: 'Not found' });
         if (!canManageEmployee(req, item.employeeId)) return res.status(403).json({ error: 'Not authorized' });
-        await prisma.orm.public.EmployeePortfolioItem.where({ id: item.id }).delete();
+        await prisma.orm.people.EmployeePortfolioItem.where({ id: item.id }).delete();
         await audit(req, 'employeePortfolio.delete', 'EmployeePortfolioItem', item.id);
         res.json({ ok: true });
     });
 
     router.get('/stats/:employeeId', async (req, res) => {
-        const stats = await prisma.orm.public.EmployeeProfileStat
+        const stats = await prisma.orm.people.EmployeeProfileStat
             .where({ employeeId: req.params.employeeId, published: true })
             .orderBy((s: any) => s.order.asc())
             .all();
@@ -141,7 +141,7 @@ export default function employeeProfilesRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const employeeId = parsed.data.employeeId || req.user?.sub;
         if (!employeeId || !canManageEmployee(req, employeeId)) return res.status(403).json({ error: 'Not authorized' });
-        const stat = await prisma.orm.public.EmployeeProfileStat.create({
+        const stat = await prisma.orm.people.EmployeeProfileStat.create({
             id: newId(),
             updatedAt: ts(),
             employeeId,
@@ -156,23 +156,23 @@ export default function employeeProfilesRouter(prisma: Db = db) {
     });
 
     router.put('/stats/:id', requireAuth, requirePermission('profile.update_own'), async (req: AuthRequest, res) => {
-        const stat = await prisma.orm.public.EmployeeProfileStat.where({ id: req.params.id }).first();
+        const stat = await prisma.orm.people.EmployeeProfileStat.where({ id: req.params.id }).first();
         if (!stat) return res.status(404).json({ error: 'Not found' });
         if (!canManageEmployee(req, stat.employeeId)) return res.status(403).json({ error: 'Not authorized' });
         const parsed = statSchema.partial().safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const payload: any = {};
         for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) payload[k] = v;
-        const updated = await prisma.orm.public.EmployeeProfileStat.where({ id: stat.id }).update(payload);
+        const updated = await prisma.orm.people.EmployeeProfileStat.where({ id: stat.id }).update(payload);
         await audit(req, 'employeeProfileStat.update', 'EmployeeProfileStat', updated?.id);
         res.json(updated);
     });
 
     router.delete('/stats/:id', requireAuth, requirePermission('profile.update_own'), async (req: AuthRequest, res) => {
-        const stat = await prisma.orm.public.EmployeeProfileStat.where({ id: req.params.id }).first();
+        const stat = await prisma.orm.people.EmployeeProfileStat.where({ id: req.params.id }).first();
         if (!stat) return res.status(404).json({ error: 'Not found' });
         if (!canManageEmployee(req, stat.employeeId)) return res.status(403).json({ error: 'Not authorized' });
-        await prisma.orm.public.EmployeeProfileStat.where({ id: stat.id }).delete();
+        await prisma.orm.people.EmployeeProfileStat.where({ id: stat.id }).delete();
         await audit(req, 'employeeProfileStat.delete', 'EmployeeProfileStat', stat.id);
         res.json({ ok: true });
     });
@@ -180,7 +180,7 @@ export default function employeeProfilesRouter(prisma: Db = db) {
     // ── Portfolio Studio config (Phase 3) ──
     // Public read: published snapshot only.
     router.get('/portfolio-config/public/:employeeId', async (req, res) => {
-        const config = await prisma.orm.public.EmployeePortfolioConfig
+        const config = await prisma.orm.people.EmployeePortfolioConfig
             .where({ employeeId: req.params.employeeId, published: true })
             .first();
         if (!config) return res.json(null);
@@ -195,7 +195,7 @@ export default function employeeProfilesRouter(prisma: Db = db) {
 
     // Admin moderation list: every employee's studio config (Phase 3.5).
     router.get('/portfolio-config/admin/all', requireAuth, requireAccess('staff.view', ['ADMIN', 'HR', 'MANAGER']), async (_req: AuthRequest, res) => {
-        const rows = await prisma.orm.public.EmployeePortfolioConfig
+        const rows = await prisma.orm.people.EmployeePortfolioConfig
             .include('employee', (e: any) => e.select('id', 'firstName', 'lastName', 'username', 'email'))
             .orderBy((c: any) => c.updatedAt.desc())
             .all();
@@ -204,7 +204,7 @@ export default function employeeProfilesRouter(prisma: Db = db) {
 
     // Authenticated read: full row incl. draft (owner or privileged role).
     router.get('/portfolio-config/:employeeId', requireAuth, async (req: AuthRequest, res) => {
-        const config = await prisma.orm.public.EmployeePortfolioConfig
+        const config = await prisma.orm.people.EmployeePortfolioConfig
             .where({ employeeId: req.params.employeeId })
             .first();
         if (!config) return res.json(null);
@@ -218,7 +218,7 @@ export default function employeeProfilesRouter(prisma: Db = db) {
         const parsed = portfolioConfigSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
 
-        const existing = await prisma.orm.public.EmployeePortfolioConfig
+        const existing = await prisma.orm.people.EmployeePortfolioConfig
             .where({ employeeId })
             .first();
 
@@ -227,9 +227,9 @@ export default function employeeProfilesRouter(prisma: Db = db) {
 
         let saved;
         if (existing) {
-            saved = await prisma.orm.public.EmployeePortfolioConfig.where({ id: existing.id }).update(payload);
+            saved = await prisma.orm.people.EmployeePortfolioConfig.where({ id: existing.id }).update(payload);
         } else {
-            saved = await prisma.orm.public.EmployeePortfolioConfig.create({
+            saved = await prisma.orm.people.EmployeePortfolioConfig.create({
                 id: newId(),
                 employeeId,
                 theme: parsed.data.theme ?? 'default',
@@ -244,7 +244,7 @@ export default function employeeProfilesRouter(prisma: Db = db) {
     router.post('/portfolio-config/:employeeId/publish', requireAuth, requirePermission('profile.update_own'), async (req: AuthRequest, res) => {
         const employeeId = req.params.employeeId;
         if (!canManageEmployee(req, employeeId)) return res.status(403).json({ error: 'Not authorized' });
-        const config = await prisma.orm.public.EmployeePortfolioConfig
+        const config = await prisma.orm.people.EmployeePortfolioConfig
             .where({ employeeId })
             .first();
         if (!config) return res.status(404).json({ error: 'No portfolio config to publish' });
@@ -260,7 +260,7 @@ export default function employeeProfilesRouter(prisma: Db = db) {
         const history = Array.isArray(config.versionHistory)
             ? [...(config.versionHistory as unknown[]), snapshot].slice(-20)
             : [snapshot];
-        const updated = await prisma.orm.public.EmployeePortfolioConfig.where({ id: config.id }).update({
+        const updated = await prisma.orm.people.EmployeePortfolioConfig.where({ id: config.id }).update({
             publishedConfig: snapshot.config as any,
             versionHistory: history as any,
             published: true,
@@ -274,11 +274,11 @@ export default function employeeProfilesRouter(prisma: Db = db) {
     router.post('/portfolio-config/:employeeId/unpublish', requireAuth, requirePermission('profile.update_own'), async (req: AuthRequest, res) => {
         const employeeId = req.params.employeeId;
         if (!canManageEmployee(req, employeeId)) return res.status(403).json({ error: 'Not authorized' });
-        const config = await prisma.orm.public.EmployeePortfolioConfig
+        const config = await prisma.orm.people.EmployeePortfolioConfig
             .where({ employeeId })
             .first();
         if (!config) return res.status(404).json({ error: 'Not found' });
-        const updated = await prisma.orm.public.EmployeePortfolioConfig.where({ id: config.id }).update({
+        const updated = await prisma.orm.people.EmployeePortfolioConfig.where({ id: config.id }).update({
             published: false,
             updatedAt: ts()
         });

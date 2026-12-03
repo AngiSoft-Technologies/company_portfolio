@@ -1,5 +1,6 @@
 import type { Db } from '../../../db';
 import { ts, tsMs, newId } from '../../../prisma/db';
+import { ormModel } from '../../../prisma/modelNamespace';
 import {
     sendAgentEmail,
     emailOwnerReport,
@@ -45,7 +46,7 @@ function since(days: number): string {
 
 async function rows(prisma: Db, model: string, limit = 100, orderField = 'createdAt'): Promise<any[]> {
     try {
-        const q: any = (prisma.orm.public as any)[model];
+        const q: any = ormModel(prisma, model);
         if (!q) return [];
         return (await q.orderBy((r: any) => r[orderField].desc()).limit(limit).all()) ?? [];
     } catch {
@@ -55,7 +56,7 @@ async function rows(prisma: Db, model: string, limit = 100, orderField = 'create
 
 async function findOne(prisma: Db, model: string, crit: Record<string, unknown>): Promise<any | null> {
     try {
-        const q: any = (prisma.orm.public as any)[model];
+        const q: any = ormModel(prisma, model);
         if (!q) return null;
         return await q.where(crit).first();
     } catch {
@@ -65,7 +66,7 @@ async function findOne(prisma: Db, model: string, crit: Record<string, unknown>)
 
 async function ledgerRecord(prisma: Db, action: string, entity: string, entityId: string, meta: Record<string, unknown>): Promise<void> {
     try {
-        await prisma.orm.public.AuditLog.create({
+        await prisma.orm.security.AuditLog.create({
             id: newId(),
             actorId: null,
             action,
@@ -82,7 +83,7 @@ async function ledgerRecord(prisma: Db, action: string, entity: string, entityId
 /** True when a ledger entry with this action+entityId already exists. */
 async function hasLedgerEntry(prisma: Db, action: string, entityId: string): Promise<boolean> {
     try {
-        const rows = await prisma.orm.public.AuditLog
+        const rows = await prisma.orm.security.AuditLog
             .where({ action })
             .limit(200)
             .all();
@@ -94,7 +95,7 @@ async function hasLedgerEntry(prisma: Db, action: string, entityId: string): Pro
 
 async function firstEmployeeId(prisma: Db): Promise<string> {
     try {
-        const emps: any[] = (await prisma.orm.public.Employee.orderBy((e: any) => e.createdAt.asc()).limit(1).all()) ?? [];
+        const emps: any[] = (await prisma.orm.identity.Employee.orderBy((e: any) => e.createdAt.asc()).limit(1).all()) ?? [];
         return emps[0]?.id ?? 'system';
     } catch {
         return 'system';
@@ -138,7 +139,7 @@ async function growthOutreach(prisma: Db, agent: any, _output: AgentOutput, res:
         const existing = await findOne(prisma, 'Opportunity', { leadId: lead.id });
         if (existing) continue;
         try {
-            await prisma.orm.public.Opportunity.create({
+            await prisma.orm.crm.Opportunity.create({
                 id: newId(),
                 publicReference: `OPP-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 1296).toString(36).toUpperCase().padStart(2, '0')}`,
                 title: `${lead.name} — ${lead.source ?? 'inbound lead'}`,
@@ -202,7 +203,7 @@ async function contentProactive(prisma: Db, agent: any, output: AgentOutput, res
             const slug = `${article.slug}-${new Date().toISOString().slice(0, 10)}`;
             const cover = await generateCoverImage(article.title, article.excerpt, slug);
             const words = article.content.split(/\s+/).length;
-            await prisma.orm.public.BlogPost.create({
+            await prisma.orm.content.BlogPost.create({
                 id: newId(),
                 title: article.title,
                 slug,
@@ -359,7 +360,7 @@ async function careProactive(prisma: Db, agent: any, _output: AgentOutput, res: 
             res.emailsSent += 1;
             // Move the enquiry into the human review queue so staff see it was touched.
             try {
-                await prisma.orm.public.ContactEnquiry.where({ id: enquiry.id }).update({ status: 'in_review', respondedAt: ts() });
+                await prisma.orm.crm.ContactEnquiry.where({ id: enquiry.id }).update({ status: 'in_review', respondedAt: ts() });
             } catch { /* status enum drift — ledger still records the touch */ }
         }
     }
@@ -369,12 +370,12 @@ async function careProactive(prisma: Db, agent: any, _output: AgentOutput, res: 
     const untriaged = tickets.filter((t) => t.status === 'open' && !t.assignedToId);
     for (const ticket of untriaged.slice(0, 3)) {
         try {
-            const existing: any = await prisma.orm.public.TicketMessage
+            const existing: any = await prisma.orm.crm.TicketMessage
                 .where({ ticketId: ticket.id, internal: true })
                 .first()
                 .catch(() => null);
             if (existing) continue;
-            await prisma.orm.public.TicketMessage.create({
+            await prisma.orm.crm.TicketMessage.create({
                 id: newId(),
                 ticketId: ticket.id,
                 authorId: null,
@@ -487,7 +488,7 @@ async function paCoach(prisma: Db, agent: any, output: AgentOutput, res: Proacti
             const log: any[] = Array.isArray(cfg.paCoaching) ? [...cfg.paCoaching] : [];
             log.unshift({ at: ts(), note, failures7d: failures.length, stale });
             cfg.paCoaching = log.slice(0, 8);
-            await prisma.orm.public.Agent.where({ id: member.id }).update({ config: cfg, updatedAt: ts() });
+            await prisma.orm.system.Agent.where({ id: member.id }).update({ config: cfg, updatedAt: ts() });
             res.recordsCreated += 1;
             res.notes.push(`Coaching note written for ${member.key}`);
             await ledgerRecord(prisma, 'agent.record_created', 'agent', member.key, { agentKey: agent.key, kind: 'coaching_note' });
@@ -569,7 +570,7 @@ async function coordinatorProactive(prisma: Db, agent: any, output: AgentOutput,
     for (const enquiry of unassigned.slice(0, 5)) {
         const assignee = nextStaff();
         try {
-            await prisma.orm.public.ContactEnquiry.where({ id: enquiry.id }).update({
+            await prisma.orm.crm.ContactEnquiry.where({ id: enquiry.id }).update({
                 assigneeId: assignee.id,
                 assignedStaffId: assignee.id,
                 updatedAt: ts(),
@@ -590,7 +591,7 @@ async function coordinatorProactive(prisma: Db, agent: any, output: AgentOutput,
     for (const ticket of openUnassigned.slice(0, 5)) {
         const assignee = nextStaff();
         try {
-            await prisma.orm.public.SupportTicket.where({ id: ticket.id }).update({
+            await prisma.orm.crm.SupportTicket.where({ id: ticket.id }).update({
                 assignedToId: assignee.id,
                 updatedAt: ts(),
             });
@@ -619,7 +620,7 @@ async function coordinatorProactive(prisma: Db, agent: any, output: AgentOutput,
             directives.unshift({ at: ts(), directive: 'Reduce failure rate — review last error, stay within decision rights, escalate instead of retrying blindly.' });
             bcfg.coordinatorDirectives = directives.slice(0, 5);
             try {
-                await prisma.orm.public.Agent.where({ id: bad.id }).update({ config: bcfg, updatedAt: ts() });
+                await prisma.orm.system.Agent.where({ id: bad.id }).update({ config: bcfg, updatedAt: ts() });
                 res.notes.push(`Discipline note issued to ${bad.key}`);
             } catch { /* best-effort */ }
         }
@@ -632,7 +633,7 @@ async function coordinatorProactive(prisma: Db, agent: any, output: AgentOutput,
     // Persist cursor.
     cfg.assignCursor = cursor;
     try {
-        await prisma.orm.public.Agent.where({ id: agent.id }).update({ config: cfg, updatedAt: ts() });
+        await prisma.orm.system.Agent.where({ id: agent.id }).update({ config: cfg, updatedAt: ts() });
     } catch { /* best-effort */ }
 }
 
@@ -659,12 +660,12 @@ async function relationshipsProactive(prisma: Db, agent: any, output: AgentOutpu
         const entityId = `ticket:${ticket.id}`;
         if (await hasLedgerEntry(prisma, 'agent.relationship_review', entityId)) continue;
         try {
-            const existing: any = await prisma.orm.public.TicketMessage
+            const existing: any = await prisma.orm.crm.TicketMessage
                 .where({ ticketId: ticket.id, internal: true })
                 .first()
                 .catch(() => null);
             if (!existing) {
-                await prisma.orm.public.TicketMessage.create({
+                await prisma.orm.crm.TicketMessage.create({
                     id: newId(),
                     ticketId: ticket.id,
                     authorId: null,

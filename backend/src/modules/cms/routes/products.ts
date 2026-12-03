@@ -31,7 +31,7 @@ export default function productsRouter(prisma: Db = db) {
     const router = Router();
 
     const auditProduct = async (req: AuthRequest, action: string, entityId?: string) => {
-        await prisma.orm.public.AuditLog.create({
+        await prisma.orm.security.AuditLog.create({
             id: newId(),
             actorId: req.user?.sub ?? null,
             actorRole: (req.user?.role ?? null) as any,
@@ -42,7 +42,7 @@ export default function productsRouter(prisma: Db = db) {
     };
 
     router.get('/', async (_req, res) => {
-        const products = await prisma.orm.public.Product
+        const products = await prisma.orm.content.Product
             .where({ published: true })
             .orderBy((p: any) => p.sortOrder.asc())
             .all();
@@ -50,7 +50,7 @@ export default function productsRouter(prisma: Db = db) {
     });
 
     router.get('/admin', requireAuth, requireAccess('products.view', ['ADMIN', 'MARKETING']), async (_req: AuthRequest, res) => {
-        const products = await prisma.orm.public.Product
+        const products = await prisma.orm.content.Product
             .orderBy((p: any) => p.sortOrder.asc())
             .include('productFaqs', (f: any) => f.count())
             .include('productInquiries', (i: any) => i.count())
@@ -63,7 +63,7 @@ export default function productsRouter(prisma: Db = db) {
 
     // ── Staff-scoped product routes (assigned team members) ──
     router.get('/staff', requireAuth, requirePermission('products.update_assigned'), async (req: AuthRequest, res) => {
-        const products = await prisma.orm.public.Product
+        const products = await prisma.orm.content.Product
             .where((p: any) => p.productTeamMembers.some((m: any) => m.employeeId.eq(req.user!.sub)))
             .orderBy((p: any) => p.sortOrder.asc())
             .all();
@@ -77,7 +77,7 @@ export default function productsRouter(prisma: Db = db) {
             { type: 'product', id: req.params.id },
         );
         if (!assigned) return res.status(403).json({ error: 'Not assigned to this product' });
-        const product = await prisma.orm.public.Product.where({ id: req.params.id }).first();
+        const product = await prisma.orm.content.Product.where({ id: req.params.id }).first();
         if (!product) return res.status(404).json({ error: 'Not found' });
         res.json(product);
     });
@@ -93,13 +93,13 @@ export default function productsRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const payload: any = {};
         for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) payload[k] = v;
-        const product = await prisma.orm.public.Product.where({ id: req.params.id }).update(payload);
+        const product = await prisma.orm.content.Product.where({ id: req.params.id }).update(payload);
         await auditProduct(req, 'product.update_assigned', product?.id);
         res.json(product);
     });
 
     router.get('/:slug', async (req, res) => {
-        const product = await prisma.orm.public.Product
+        const product = await prisma.orm.content.Product
             .where({ slug: req.params.slug })
             .include('productFaqs', (f: any) => f.where({ published: true }).orderBy((x: any) => x.order.asc()))
             .first();
@@ -111,7 +111,7 @@ export default function productsRouter(prisma: Db = db) {
     router.post('/', requireAuth, requirePermission('products.create'), async (req: AuthRequest, res) => {
         const parsed = createSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-        const product = await prisma.orm.public.Product.create({
+        const product = await prisma.orm.content.Product.create({
             id: newId(),
             updatedAt: ts(),
             name: parsed.data.name,
@@ -140,13 +140,13 @@ export default function productsRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const payload: any = {};
         for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) payload[k] = v;
-        const product = await prisma.orm.public.Product.where({ id: req.params.id }).update(payload);
+        const product = await prisma.orm.content.Product.where({ id: req.params.id }).update(payload);
         await auditProduct(req, 'product.update', product?.id);
         res.json(product);
     });
 
     router.delete('/:id', requireAuth, requireAccess('products.archive', ['ADMIN']), async (req: AuthRequest, res) => {
-        await prisma.orm.public.Product.where({ id: req.params.id }).delete();
+        await prisma.orm.content.Product.where({ id: req.params.id }).delete();
         await auditProduct(req, 'product.delete', req.params.id);
         res.json({ ok: true });
     });

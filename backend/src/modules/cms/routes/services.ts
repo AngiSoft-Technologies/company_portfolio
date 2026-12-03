@@ -84,7 +84,7 @@ export default function servicesRouter(prisma: Db = db) {
             const data = parsed.data;
             let categoryLabel = data.category || 'General';
             if (data.categoryId) {
-                const category = await prisma.orm.public.ServiceCategory.where({ id: data.categoryId }).first();
+                const category = await prisma.orm.content.ServiceCategory.where({ id: data.categoryId }).first();
                 if (category) categoryLabel = category.name;
             }
             const authorId = req.user?.sub || undefined;
@@ -103,7 +103,7 @@ export default function servicesRouter(prisma: Db = db) {
         const parsed = updateSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
-            const existing = await prisma.orm.public.Service.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.content.Service.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Not found' });
             if (!(await canEditService(req, req.params.id, existing))) {
                 return res.status(403).json({ error: 'Not authorized' });
@@ -111,7 +111,7 @@ export default function servicesRouter(prisma: Db = db) {
             const data = parsed.data;
             let categoryLabel = data.category;
             if (data.categoryId) {
-                const category = await prisma.orm.public.ServiceCategory.where({ id: data.categoryId }).first();
+                const category = await prisma.orm.content.ServiceCategory.where({ id: data.categoryId }).first();
                 if (category) categoryLabel = category.name;
             }
             const updated = await servicesService.update(req.params.id, {
@@ -129,7 +129,7 @@ export default function servicesRouter(prisma: Db = db) {
             const ctx = permCtx(req);
             const canManageAll = ctx ? await hasPermission(ctx, 'services.update') : false;
             if (!canManageAll) {
-                const existing = await prisma.orm.public.Service.where({ id: req.params.id }).first();
+                const existing = await prisma.orm.content.Service.where({ id: req.params.id }).first();
                 if (!existing || existing.authorId !== req.user?.sub) {
                     return res.status(403).json({ error: 'Not authorized' });
                 }
@@ -146,7 +146,7 @@ export default function servicesRouter(prisma: Db = db) {
     // existing Service.pricing JSON for admin viewing/editing.
     router.get('/admin/pricing', requireAuth, requireAccess('services.manage_pricing', ['ADMIN', 'MARKETING']), async (_req: AuthRequest, res) => {
         try {
-            const services = await prisma.orm.public.Service
+            const services = await prisma.orm.content.Service
                 .select('id', 'title', 'slug', 'category', 'priceFrom', 'pricing')
                 .orderBy((s: any) => s.title.asc())
                 .all();
@@ -163,9 +163,9 @@ export default function servicesRouter(prisma: Db = db) {
             return res.status(400).json({ error: 'pricing must be a JSON object or array' });
         }
         try {
-            const existing = await prisma.orm.public.Service.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.content.Service.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Not found' });
-            const updated = await prisma.orm.public.Service.where({ id: req.params.id })
+            const updated = await prisma.orm.content.Service.where({ id: req.params.id })
                 .update({ pricing: value });
             res.json({ id: updated!.id, pricing: updated!.pricing });
         } catch (err: any) {

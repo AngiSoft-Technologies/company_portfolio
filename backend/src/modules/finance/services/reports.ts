@@ -88,13 +88,13 @@ export async function generateFinanceReport(prisma: Db, input: FinanceReportInpu
   }
 
   const [transactions, ledger, payouts, refunds, disputes, settlements, exceptions] = await Promise.all([
-    allRows(prisma.orm.public.FinanceTransaction.all()),
-    allRows(prisma.orm.public.LedgerEntry.all()),
-    allRows(prisma.orm.public.Payout.all()),
-    allRows(prisma.orm.public.Refund.all()),
-    allRows(prisma.orm.public.Dispute.all()),
-    allRows(prisma.orm.public.Settlement.all()),
-    allRows(prisma.orm.public.ReconciliationItem.all()),
+    allRows(prisma.orm.finance.FinanceTransaction.all()),
+    allRows(prisma.orm.finance.LedgerEntry.all()),
+    allRows(prisma.orm.finance.Payout.all()),
+    allRows(prisma.orm.finance.Refund.all()),
+    allRows(prisma.orm.finance.Dispute.all()),
+    allRows(prisma.orm.finance.Settlement.all()),
+    allRows(prisma.orm.finance.ReconciliationItem.all()),
   ]);
 
   const matches = (row: any) => {

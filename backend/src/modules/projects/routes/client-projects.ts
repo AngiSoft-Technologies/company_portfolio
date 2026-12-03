@@ -54,7 +54,7 @@ async function canManageAll(req: AuthRequest) {
 }
 
 async function requireProjectAccess(prisma: Db, req: AuthRequest, projectId: string) {
-    const project = await prisma.orm.public.ClientProject
+    const project = await prisma.orm.projects.ClientProject
         .where({ id: projectId })
         .include('booking')
         .first();
@@ -90,7 +90,7 @@ export default function clientProjectsRouter(prisma: Db) {
     router.get('/', async (req: AuthRequest, res) => {
         try {
             const query = listQuerySchema.parse(req.query);
-            let q: any = prisma.orm.public.ClientProject;
+            let q: any = prisma.orm.projects.ClientProject;
             if (query.status) q = q.where((p: any) => p.status.eq(query.status));
             if (query.clientId) q = q.where((p: any) => p.clientId.eq(query.clientId));
             if (query.assignedToMe === 'true' || !await canManageAll(req)) {
@@ -106,8 +106,8 @@ export default function clientProjectsRouter(prisma: Db) {
                 .all();
 
             const [commentCounts, deliverableCounts] = await Promise.all([
-                prisma.orm.public.ProjectComment.groupBy('projectId').aggregate((a) => ({ n: a.count() })),
-                prisma.orm.public.ProjectDeliverable.groupBy('projectId').aggregate((a) => ({ n: a.count() })),
+                prisma.orm.projects.ProjectComment.groupBy('projectId').aggregate((a) => ({ n: a.count() })),
+                prisma.orm.projects.ProjectDeliverable.groupBy('projectId').aggregate((a) => ({ n: a.count() })),
             ]);
             const ccMap = new Map(commentCounts.map((r: any) => [r.projectId, r.n]));
             const dcMap = new Map(deliverableCounts.map((r: any) => [r.projectId, r.n]));
@@ -134,7 +134,7 @@ export default function clientProjectsRouter(prisma: Db) {
             if (access === null) return res.status(404).json({ error: 'Project not found' });
             if (access === false) return res.status(403).json({ error: 'Not allowed' });
 
-            const project = await prisma.orm.public.ClientProject
+            const project = await prisma.orm.projects.ClientProject
                 .where({ id: req.params.id })
                 .include('client')
                 .include('booking', (b) => b.select('id', 'title', 'status', 'projectType', 'assignedToId'))
@@ -173,15 +173,15 @@ export default function clientProjectsRouter(prisma: Db) {
             if (body.status === 'COMPLETED') data.completedAt = ts();
 
             const project = await prisma.transaction(async (tx) => {
-                const updated = await tx.orm.public.ClientProject.where({ id: req.params.id }).update(data);
+                const updated = await tx.orm.projects.ClientProject.where({ id: req.params.id }).update(data);
                 if (body.status === 'DELIVERED' || body.status === 'COMPLETED') {
-                    await tx.orm.public.Booking.where({ id: (updated as any).bookingId }).update({ status: body.status as any });
+                    await tx.orm.bookings.Booking.where({ id: (updated as any).bookingId }).update({ status: body.status as any });
                 } else if (body.status === 'ACTIVE') {
-                    await tx.orm.public.Booking.where({ id: (updated as any).bookingId }).update({ status: 'IN_PROGRESS' as any });
+                    await tx.orm.bookings.Booking.where({ id: (updated as any).bookingId }).update({ status: 'IN_PROGRESS' as any });
                 }
 
                 const activityType = body.status ? 'STATUS_CHANGED' : 'PROGRESS_UPDATED';
-                await tx.orm.public.ProjectActivity.create({
+                await tx.orm.projects.ProjectActivity.create({
                     id: newId(),
                     _type: activityType as any,
                     clientProjectId: (updated as any).id,
@@ -191,7 +191,7 @@ export default function clientProjectsRouter(prisma: Db) {
                     meta: { status: body.status ?? null, progress: progress ?? null } as any
                 });
 
-                return tx.orm.public.ClientProject
+                return tx.orm.projects.ClientProject
                     .where({ id: req.params.id })
                     .include('client')
                     .include('booking', (b) => b.select('id', 'title', 'status', 'projectType', 'assignedToId'))
@@ -221,7 +221,7 @@ export default function clientProjectsRouter(prisma: Db) {
             if (access === null) return res.status(404).json({ error: 'Project not found' });
             if (access === false) return res.status(403).json({ error: 'Not allowed' });
             const body = createMilestoneSchema.parse(req.body);
-            const milestone = await prisma.orm.public.ProjectMilestone.create({
+            const milestone = await prisma.orm.projects.ProjectMilestone.create({
                 id: newId(),
                 updatedAt: ts(),
                 projectId: req.params.id,
@@ -231,7 +231,7 @@ export default function clientProjectsRouter(prisma: Db) {
                 dueAt: body.dueAt ? ts(body.dueAt) : null,
                 sortOrder: body.sortOrder || 0
             });
-            await prisma.orm.public.ProjectActivity.create({
+            await prisma.orm.projects.ProjectActivity.create({
                 id: newId(),
                 _type: 'MILESTONE_CREATED' as any,
                 clientProjectId: req.params.id,
@@ -251,12 +251,12 @@ export default function clientProjectsRouter(prisma: Db) {
             if (access === null) return res.status(404).json({ error: 'Project not found' });
             if (access === false) return res.status(403).json({ error: 'Not allowed' });
             const body = milestoneSchema.parse(req.body);
-            const existing = await prisma.orm.public.ProjectMilestone
+            const existing = await prisma.orm.projects.ProjectMilestone
                 .where({ id: req.params.milestoneId })
                 .where({ projectId: req.params.id })
                 .first();
             if (!existing) return res.status(404).json({ error: 'Milestone not found' });
-            const milestone = await prisma.orm.public.ProjectMilestone.where({ id: req.params.milestoneId }).update({
+            const milestone = await prisma.orm.projects.ProjectMilestone.where({ id: req.params.milestoneId }).update({
                 ...(body.title ? { title: body.title } : {}),
                 ...(body.description !== undefined ? { description: body.description } : {}),
                 ...(body.status ? { status: body.status as any, completedAt: body.status === 'COMPLETED' ? ts() : null } : {}),
@@ -264,7 +264,7 @@ export default function clientProjectsRouter(prisma: Db) {
                 ...(body.sortOrder !== undefined ? { sortOrder: body.sortOrder } : {})
             });
             if (!milestone) return res.status(404).json({ error: 'Milestone not found' });
-            await prisma.orm.public.ProjectActivity.create({
+            await prisma.orm.projects.ProjectActivity.create({
                 id: newId(),
                 _type: 'MILESTONE_UPDATED' as any,
                 clientProjectId: req.params.id,
@@ -285,7 +285,7 @@ export default function clientProjectsRouter(prisma: Db) {
             if (access === null) return res.status(404).json({ error: 'Project not found' });
             if (access === false) return res.status(403).json({ error: 'Not allowed' });
             const body = commentSchema.parse(req.body);
-            const comment = await prisma.orm.public.ProjectComment.create({
+            const comment = await prisma.orm.projects.ProjectComment.create({
                 id: newId(),
                 updatedAt: ts(),
                 projectId: req.params.id,
@@ -293,7 +293,7 @@ export default function clientProjectsRouter(prisma: Db) {
                 body: body.body,
                 visibility: body.visibility
             });
-            await prisma.orm.public.ProjectActivity.create({
+            await prisma.orm.projects.ProjectActivity.create({
                 id: newId(),
                 _type: 'COMMENT_ADDED' as any,
                 clientProjectId: req.params.id,
@@ -313,7 +313,7 @@ export default function clientProjectsRouter(prisma: Db) {
             if (access === null) return res.status(404).json({ error: 'Project not found' });
             if (access === false) return res.status(403).json({ error: 'Not allowed' });
             const body = createDeliverableSchema.parse(req.body);
-            const deliverable = await prisma.orm.public.ProjectDeliverable.create({
+            const deliverable = await prisma.orm.projects.ProjectDeliverable.create({
                 id: newId(),
                 updatedAt: ts(),
                 projectId: req.params.id,
@@ -322,7 +322,7 @@ export default function clientProjectsRouter(prisma: Db) {
                 status: (body.status || 'DRAFT') as any,
                 sharedAt: body.status === 'SHARED' ? ts() : null
             });
-            await prisma.orm.public.ProjectActivity.create({
+            await prisma.orm.projects.ProjectActivity.create({
                 id: newId(),
                 _type: 'DELIVERABLE_ADDED' as any,
                 clientProjectId: req.params.id,
@@ -342,12 +342,12 @@ export default function clientProjectsRouter(prisma: Db) {
             if (access === null) return res.status(404).json({ error: 'Project not found' });
             if (access === false) return res.status(403).json({ error: 'Not allowed' });
             const body = deliverableSchema.parse(req.body);
-            const existing = await prisma.orm.public.ProjectDeliverable
+            const existing = await prisma.orm.projects.ProjectDeliverable
                 .where({ id: req.params.deliverableId })
                 .where({ projectId: req.params.id })
                 .first();
             if (!existing) return res.status(404).json({ error: 'Deliverable not found' });
-            const deliverable = await prisma.orm.public.ProjectDeliverable.where({ id: req.params.deliverableId }).update({
+            const deliverable = await prisma.orm.projects.ProjectDeliverable.where({ id: req.params.deliverableId }).update({
                 ...(body.title ? { title: body.title } : {}),
                 ...(body.description !== undefined ? { description: body.description } : {}),
                 ...(body.status ? {
@@ -357,7 +357,7 @@ export default function clientProjectsRouter(prisma: Db) {
                 } : {})
             });
             if (!deliverable) return res.status(404).json({ error: 'Deliverable not found' });
-            await prisma.orm.public.ProjectActivity.create({
+            await prisma.orm.projects.ProjectActivity.create({
                 id: newId(),
                 _type: (body.status === 'ACCEPTED' ? 'DELIVERABLE_ACCEPTED' : 'DELIVERABLE_ADDED') as any,
                 clientProjectId: req.params.id,

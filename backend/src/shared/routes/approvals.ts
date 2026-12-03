@@ -86,7 +86,7 @@ function granted(perms: Map<string, { effect: string }>, key: string): boolean {
 async function employeeNames(prisma: Db, ids: string[]) {
     const unique = [...new Set(ids.filter(Boolean))];
     if (!unique.length) return new Map<string, any>();
-    const rows = await prisma.orm.public.Employee
+    const rows = await prisma.orm.identity.Employee
         .where((e: any) => e.id.in(unique))
         .all();
     const wanted = new Set(unique);
@@ -141,7 +141,7 @@ export default function approvalsRouter(prisma: Db = db) {
             if (amount != null && (!Number.isFinite(amount) || amount < 0)) {
                 return res.status(400).json({ error: 'amount must be a non-negative number' });
             }
-            const created = await prisma.orm.public.ApprovalRequest.create({
+            const created = await prisma.orm.system.ApprovalRequest.create({
                 id: newId(),
                 entityType: data.entityType,
                 entityId: data.entityId,
@@ -177,8 +177,8 @@ export default function approvalsRouter(prisma: Db = db) {
                 ...(requestedById ? [(r: any) => r.requestedById.eq(String(requestedById))] : []),
             ];
             const query: any = conds.length
-                ? prisma.orm.public.ApprovalRequest.where((r: any) => and(...conds.map((c) => c(r))))
-                : prisma.orm.public.ApprovalRequest;
+                ? prisma.orm.system.ApprovalRequest.where((r: any) => and(...conds.map((c) => c(r))))
+                : prisma.orm.system.ApprovalRequest;
             let rows = await query
                 .orderBy((r: any) => r.createdAt.desc())
                 .limit(500)
@@ -203,7 +203,7 @@ export default function approvalsRouter(prisma: Db = db) {
 
     router.get('/:id', requirePermission('approvals.view'), async (req: AuthRequest, res) => {
         try {
-            const row = await prisma.orm.public.ApprovalRequest.where({ id: req.params.id }).first();
+            const row = await prisma.orm.system.ApprovalRequest.where({ id: req.params.id }).first();
             if (!row) return res.status(404).json({ error: 'Approval request not found' });
             const steps = asSteps((row as any).steps);
             const idx = nextPendingIndex(steps);
@@ -243,7 +243,7 @@ export default function approvalsRouter(prisma: Db = db) {
         const parsed = decideSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
-            const row = await prisma.orm.public.ApprovalRequest.where({ id: req.params.id }).first();
+            const row = await prisma.orm.system.ApprovalRequest.where({ id: req.params.id }).first();
             if (!row) return res.status(404).json({ error: 'Approval request not found' });
             const r = row as any;
             if (r.status !== 'pending') {
@@ -275,7 +275,7 @@ export default function approvalsRouter(prisma: Db = db) {
             const allApproved = steps.every((s) => s.status === 'approved');
             const finalStatus = decision === 'rejected' ? 'rejected' : allApproved ? 'approved' : 'pending';
 
-            const updated = await prisma.orm.public.ApprovalRequest
+            const updated = await prisma.orm.system.ApprovalRequest
                 .where({ id: r.id })
                 .update({
                     steps: steps as any,
@@ -312,7 +312,7 @@ export default function approvalsRouter(prisma: Db = db) {
 
     router.post('/:id/cancel', async (req: AuthRequest, res) => {
         try {
-            const row = await prisma.orm.public.ApprovalRequest.where({ id: req.params.id }).first();
+            const row = await prisma.orm.system.ApprovalRequest.where({ id: req.params.id }).first();
             if (!row) return res.status(404).json({ error: 'Approval request not found' });
             const r = row as any;
             const isRequester = r.requestedById === req.user!.sub;
@@ -323,7 +323,7 @@ export default function approvalsRouter(prisma: Db = db) {
             if (r.status !== 'pending') {
                 return res.status(409).json({ error: `Request is already ${r.status}` });
             }
-            const updated = await prisma.orm.public.ApprovalRequest
+            const updated = await prisma.orm.system.ApprovalRequest
                 .where({ id: r.id })
                 .update({ status: 'cancelled', decidedAt: ts(), updatedAt: ts() });
             await logAudit({

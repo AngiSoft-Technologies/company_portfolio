@@ -16,10 +16,10 @@ import { INVOICE_STATUS_ORDER, isLegalInvoiceTransition } from './pipelineRules'
 import { getQuote } from './quotes';
 
 export type Invoice = Omit<
-  Models.public_Invoice,
-  'quote' | 'booking' | 'clientProject' | 'client' | 'createdBy' | 'lineItems'
+  Models.crm_Invoice,
+  'quote' | 'booking' | 'clientProject' | 'client' | 'createdBy' | 'lineItems' | 'templateRevision'
 >;
-export type InvoiceLineItem = Omit<Models.public_InvoiceLineItem, 'invoice'>;
+export type InvoiceLineItem = Omit<Models.crm_InvoiceLineItem, 'invoice'>;
 export type InvoiceWithLineItems = Invoice & { lineItems: InvoiceLineItem[] };
 
 export { INVOICE_STATUS_ORDER, INVOICE_STAGE_FLOW } from './pipelineRules';
@@ -49,6 +49,7 @@ export interface CreateInvoiceInput extends InvoiceTotalsInput {
   dueAt?: string | Date | null;
   dueDays?: number;
   notes?: string | null;
+  templateRevisionId?: string | null;
 }
 
 export interface UpdateInvoiceInput extends InvoiceTotalsInput {
@@ -136,7 +137,7 @@ function computeTotals(input: InvoiceTotalsInput, fallback?: {
 
 async function insertInvoiceLineItems(tx: Tx, invoiceId: string, rows: NormalizedLineItem[]) {
   for (const row of rows) {
-    await tx.orm.public.InvoiceLineItem.create({
+    await tx.orm.crm.InvoiceLineItem.create({
       id: newId(),
       invoiceId,
       description: row.description,
@@ -149,9 +150,9 @@ async function insertInvoiceLineItems(tx: Tx, invoiceId: string, rows: Normalize
 }
 
 async function replaceInvoiceLineItems(tx: Tx, invoiceId: string, rows: NormalizedLineItem[]) {
-  const existing = await tx.orm.public.InvoiceLineItem.where({ invoiceId }).all();
+  const existing = await tx.orm.crm.InvoiceLineItem.where({ invoiceId }).all();
   for (const item of existing) {
-    await tx.orm.public.InvoiceLineItem.where({ id: item.id }).delete();
+    await tx.orm.crm.InvoiceLineItem.where({ id: item.id }).delete();
   }
   await insertInvoiceLineItems(tx, invoiceId, rows);
 }
@@ -162,7 +163,7 @@ export async function listInvoices(prisma: Db, filters: InvoiceFilters = {}): Pr
   if (filters.clientId) where.clientId = filters.clientId;
   if (filters.quoteId) where.quoteId = filters.quoteId;
 
-  let query = prisma.orm.public.Invoice;
+  let query = prisma.orm.crm.Invoice;
   if (Object.keys(where).length > 0) query = query.where(where);
   const rows = await query.orderBy((i) => i.createdAt.desc()).all();
   if (rows.length === 0) return [];
@@ -171,7 +172,7 @@ export async function listInvoices(prisma: Db, filters: InvoiceFilters = {}): Pr
 }
 
 export async function getInvoice(prisma: Db, id: string): Promise<InvoiceWithLineItems | null> {
-  const row = await prisma.orm.public.Invoice
+  const row = await prisma.orm.crm.Invoice
     .where({ id })
     .include('lineItems', (li) => li.orderBy((x) => x.sortOrder.asc()))
     .first();
@@ -222,8 +223,19 @@ export async function createInvoice(
   const refs = referenceFor(id);
   const dueAt = toTs(input.dueAt) ?? ts(Date.now() + Math.max(0, Number(input.dueDays) || 30) * 24 * 60 * 60 * 1000);
 
+  if (input.templateRevisionId) {
+    const revision = await prisma.orm.documents.TemplateRevision.where({ id: input.templateRevisionId } as any).first() as any;
+    const definition = revision
+      ? await prisma.orm.documents.TemplateDefinition.where({ id: revision.definitionId } as any).first() as any
+      : null;
+    const invoiceTemplate = definition
+      ? await prisma.orm.documents.InvoiceTemplate.where({ definitionId: definition.id } as any).first()
+      : null;
+    if (!invoiceTemplate) throw crmError(400, 'The selected revision is not an invoice template');
+  }
+
   await prisma.transaction(async (tx) => {
-    await tx.orm.public.Invoice.create({
+    await tx.orm.crm.Invoice.create({
       id,
       publicReference: refs.publicReference,
       number: refs.number,
@@ -243,6 +255,7 @@ export async function createInvoice(
       dueAt,
       paidAt: null,
       notes: input.notes ?? null,
+      templateRevisionId: input.templateRevisionId ?? null,
       updatedAt: ts(),
     });
     await insertInvoiceLineItems(tx, id, normalized.rows);
@@ -311,7 +324,7 @@ export async function updateInvoice(
       const normalized = normalizeLineItems(input.lineItems);
       await replaceInvoiceLineItems(tx, id, normalized.rows);
     }
-    await tx.orm.public.Invoice.where({ id }).update(patch);
+    await tx.orm.crm.Invoice.where({ id }).update(patch);
   });
 
   const updated = await getInvoice(prisma, id);
@@ -342,7 +355,7 @@ export async function recordInvoicePayment(
   }
   const settled = fromMoney(balanceDue) === 0;
 
-  await prisma.orm.public.Invoice.where({ id }).update({
+  await prisma.orm.crm.Invoice.where({ id }).update({
     amountPaid: finalAmountPaid,
     balanceDue,
     status: settled ? 'paid' : 'partially_paid',
@@ -356,8 +369,8 @@ export async function recordInvoicePayment(
 }
 
 export async function deleteInvoice(prisma: Db, id: string): Promise<void> {
-  const existing = await prisma.orm.public.Invoice.where({ id }).first();
+  const existing = await prisma.orm.crm.Invoice.where({ id }).first();
   if (!existing) throw crmError(404, 'Invoice not found');
   if (existing.status !== 'draft') throw crmError(409, 'Only draft invoices can be deleted');
-  await prisma.orm.public.Invoice.where({ id }).delete();
+  await prisma.orm.crm.Invoice.where({ id }).delete();
 }

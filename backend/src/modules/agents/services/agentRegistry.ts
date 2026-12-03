@@ -202,11 +202,11 @@ function hashKey(key: string): number {
 export async function ensureAgentsSeeded(prisma: Db): Promise<void> {
     for (const def of AGENT_REGISTRY) {
         try {
-            const existing = await prisma.orm.public.Agent
+            const existing = await prisma.orm.system.Agent
                 .where({ key: def.key })
                 .first();
             if (existing) continue;
-            await prisma.orm.public.Agent.create({
+            await prisma.orm.system.Agent.create({
                 id: newId(),
                 key: def.key,
                 name: def.name,

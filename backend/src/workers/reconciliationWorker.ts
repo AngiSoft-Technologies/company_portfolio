@@ -35,11 +35,11 @@ export function startReconciliationWorker() {
                 const it = stripe.paymentIntents.list({ created: { gte: Math.floor(start.getTime() / 1000), lte: Math.floor(end.getTime() / 1000) }, limit: 100 });
                 for await (const pi of it) {
                     const providerId = pi.id;
-                    const existing = await prisma.orm.public.Payment.where({ providerId }).first();
+                    const existing = await prisma.orm.bookings.Payment.where({ providerId }).first();
                     const status = pi.status === 'succeeded' ? 'SUCCEEDED' : 'PENDING';
                     const metadata = JSON.parse(JSON.stringify(pi));
                     if (!existing) {
-                        await prisma.orm.public.Payment.create({
+                        await prisma.orm.bookings.Payment.create({
                             id: crypto.randomUUID(),
                             updatedAt: ts(),
                             provider: 'STRIPE' as any,
@@ -55,7 +55,7 @@ export function startReconciliationWorker() {
                         });
                         count++;
                     } else if (existing.status !== status) {
-                        await prisma.orm.public.Payment.where({ id: existing.id }).update({ status: status as any, metadata });
+                        await prisma.orm.bookings.Payment.where({ id: existing.id }).update({ status: status as any, metadata });
                         count++;
                     }
                 }
@@ -64,7 +64,7 @@ export function startReconciliationWorker() {
             // ─── PayHero: poll status of PENDING STK payments by reference ──
             if (payhero.isConfigured()) {
                 const cutoff = ts(Date.now() - RECONCILE_AFTER_MS);
-                const pending = await prisma.orm.public.Payment
+                const pending = await prisma.orm.bookings.Payment
                     .where((p) => p.provider.eq('PAYHERO'))
                     .where((p) => p.status.eq('PENDING'))
                     .where((p) => p.reference.isNotNull())
@@ -104,7 +104,7 @@ export function startReconciliationWorker() {
                 }
 
                 // ─── PayHero: settle PENDING payouts/top-ups by provider ref ──
-                const pendingPayouts = await prisma.orm.public.Payout
+                const pendingPayouts = await prisma.orm.finance.Payout
                     .where((p) => p.provider.eq('PAYHERO'))
                     .where((p) => p.status.eq('PENDING'))
                     .where((p) => p.createdAt.lt(cutoff))
@@ -117,14 +117,14 @@ export function startReconciliationWorker() {
                     try {
                         const status = await payhero.getTransactionStatus(payoutRef);
                         if (isPayHeroSuccess(status.status)) {
-                            await prisma.orm.public.Payout.where({ id: payout.id }).update({
+                            await prisma.orm.finance.Payout.where({ id: payout.id }).update({
                                 status: 'SUCCEEDED',
                                 completedAt: ts(),
                                 metadata: { ...(payout.metadata as object || {}), reconciled: status.meta },
                             });
                             count++;
                         } else if (isPayHeroFailure(status.status)) {
-                            await prisma.orm.public.Payout.where({ id: payout.id }).update({
+                            await prisma.orm.finance.Payout.where({ id: payout.id }).update({
                                 status: 'FAILED',
                                 metadata: { ...(payout.metadata as object || {}), reconciled: status.meta },
                             });
@@ -139,7 +139,7 @@ export function startReconciliationWorker() {
             // ─── Paystack: verify PENDING card payments by reference ────────
             if (paystack.isConfigured()) {
                 const cutoff = ts(Date.now() - RECONCILE_AFTER_MS);
-                const pending = await prisma.orm.public.Payment
+                const pending = await prisma.orm.bookings.Payment
                     .where((p) => p.provider.eq('PAYSTACK'))
                     .where((p) => p.status.eq('PENDING'))
                     .where((p) => p.reference.isNotNull())

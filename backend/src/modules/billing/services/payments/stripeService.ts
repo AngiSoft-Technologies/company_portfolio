@@ -28,12 +28,12 @@ export async function reconcilePaymentsWindow(start: Date, end: Date) {
     const it = stripe.paymentIntents.list({ created: { gte: Math.floor(start.getTime() / 1000), lte: Math.floor(end.getTime() / 1000) }, limit: 100 });
     for await (const pi of it) {
         const providerId = pi.id;
-        const existing = await prisma.orm.public.Payment.where({ providerId }).first().catch(() => null);
+        const existing = await prisma.orm.bookings.Payment.where({ providerId }).first().catch(() => null);
         const status = pi.status === 'succeeded' ? 'SUCCEEDED' : (pi.status === 'requires_payment_method' ? 'FAILED' : 'PENDING');
         const metadata = JSON.parse(JSON.stringify(pi));
         if (!existing) {
             // create a payment record to reconcile
-            await prisma.orm.public.Payment.create({
+            await prisma.orm.bookings.Payment.create({
                     id: newId(),
                     updatedAt: ts(),
                 provider: 'STRIPE' as any,
@@ -51,7 +51,7 @@ export async function reconcilePaymentsWindow(start: Date, end: Date) {
         } else {
             // update status if different
             if (existing.status !== status) {
-                await prisma.orm.public.Payment.where({ id: existing.id }).update({ status: status as any, metadata });
+                await prisma.orm.bookings.Payment.where({ id: existing.id }).update({ status: status as any, metadata });
                 results.push({ providerId, action: 'updated', from: existing.status, to: status });
             }
         }

@@ -35,7 +35,7 @@ export default function staffRouter(prisma: Db) {
 
     router.get('/', async (req, res) => {
         try {
-            const staff = await prisma.orm.public.Employee
+            const staff = await prisma.orm.identity.Employee
                 .where((e) => e.acceptedAt.isNotNull())
                 .where((e) => e.passwordHash.isNotNull())
                 .where((e) => e.profileVisibility.eq('PUBLIC'))
@@ -52,7 +52,7 @@ export default function staffRouter(prisma: Db) {
     router.get('/:usernameOrId', async (req, res) => {
         try {
             const { usernameOrId } = req.params;
-            const staffMember = await prisma.orm.public.Employee
+            const staffMember = await prisma.orm.identity.Employee
                 .where((e) => or(e.username.eq(usernameOrId), e.id.eq(usernameOrId)))
                 .where((e) => e.acceptedAt.isNotNull())
                 .where((e) => e.passwordHash.isNotNull())
@@ -83,13 +83,13 @@ export default function staffRouter(prisma: Db) {
 
             // P7 `metadata: { path: ['public'], equals: true }` has no P8
             // equivalent — match the JSONB path with raw SQL, then fetch rows.
-            const docPlan = prisma.raw.sql`SELECT "id" FROM "File" WHERE "ownerType" = 'employee_document' AND "ownerId" = ${staffMember.id} AND "metadata"->'public' = 'true'::jsonb ORDER BY "createdAt" DESC`
-                .returnsRow({ id: prisma.sql.public.File.columns.id })
+            const docPlan = prisma.raw.sql`SELECT "id" FROM storage."File" WHERE "ownerType" = 'employee_document' AND "ownerId" = ${staffMember.id} AND "metadata"->'public' = 'true'::jsonb ORDER BY "createdAt" DESC`
+                .returnsRow({ id: prisma.sql.storage.File.columns.id })
                 .build();
             const idRows = (await prisma.runtime().query(docPlan)) as any[];
             const docIds = idRows.map((r) => r.id);
             const docRows = docIds.length
-                ? await prisma.orm.public.File
+                ? await prisma.orm.storage.File
                     .where((f) => f.id.in(docIds))
                     .select('id', 'filename', 'url', 'mime', 'metadata', 'createdAt')
                     .all()

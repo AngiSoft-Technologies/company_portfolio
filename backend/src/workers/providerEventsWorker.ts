@@ -25,7 +25,7 @@ export function startProviderEventsWorker() {
         const eventId = typeof data.eventId === 'string' ? data.eventId : '';
         if (!eventId) return;
 
-        const event: ProviderEventRecord | null = await prisma.orm.public.ProviderEvent
+        const event: ProviderEventRecord | null = await prisma.orm.system.ProviderEvent
             .where({ id: eventId })
             .first()
             .catch(() => null) as ProviderEventRecord | null;
@@ -34,16 +34,16 @@ export function startProviderEventsWorker() {
         try {
             const result = await dispatchProviderEvent(prisma, event);
             if (result.processed) {
-                await prisma.orm.public.ProviderEvent
+                await prisma.orm.system.ProviderEvent
                     .where({ id: eventId })
                     .update({ status: 'PROCESSED', processedAt: ts(), error: null });
                 return;
             }
-            await prisma.orm.public.ProviderEvent
+            await prisma.orm.system.ProviderEvent
                 .where({ id: eventId })
                 .update({ status: 'FAILED', error: 'No registered processor for provider event' });
         } catch (err: unknown) {
-            await prisma.orm.public.ProviderEvent
+            await prisma.orm.system.ProviderEvent
                 .where({ id: eventId })
                 .update({
                     status: 'FAILED',

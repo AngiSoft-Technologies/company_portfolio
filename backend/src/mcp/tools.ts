@@ -35,12 +35,12 @@ export function registerReadOnlyTools(server: McpServer) {
         'list_services',
         { title: 'List services', description: 'List published services and service categories.' },
         async () => {
-            const services = await prisma.orm.public.Service
+            const services = await prisma.orm.content.Service
                 .where({ published: true })
                 .orderBy((s) => s.createdAt.desc())
                 .limit(100)
                 .all();
-            const categories = await prisma.orm.public.ServiceCategory
+            const categories = await prisma.orm.content.ServiceCategory
                 .where({ published: true })
                 .orderBy((c) => c.name.asc())
                 .all();
@@ -57,7 +57,7 @@ export function registerReadOnlyTools(server: McpServer) {
             inputSchema: { slug: z.string() },
         },
         async ({ slug }) => {
-            const service = await prisma.orm.public.Service
+            const service = await prisma.orm.content.Service
                 .where({ slug: String(slug) })
                 .first();
             if (!service || !service.published) return json({ error: `No published service for slug "${slug}"` });
@@ -70,7 +70,7 @@ export function registerReadOnlyTools(server: McpServer) {
         'list_projects',
         { title: 'List projects', description: 'List published portfolio projects.' },
         async () => {
-            const projects = await prisma.orm.public.Project
+            const projects = await prisma.orm.projects.Project
                 .where({ published: true })
                 .orderBy((p) => p.createdAt.desc())
                 .limit(100)
@@ -88,7 +88,7 @@ export function registerReadOnlyTools(server: McpServer) {
             inputSchema: { slug: z.string() },
         },
         async ({ slug }) => {
-            const project = await prisma.orm.public.Project
+            const project = await prisma.orm.projects.Project
                 .where({ slug: String(slug) })
                 .first();
             if (!project || !project.published) return json({ error: `No published project for slug "${slug}"` });
@@ -101,7 +101,7 @@ export function registerReadOnlyTools(server: McpServer) {
         'list_products',
         { title: 'List products', description: 'List published products.' },
         async () => {
-            const products = await prisma.orm.public.Product
+            const products = await prisma.orm.content.Product
                 .where({ published: true })
                 .orderBy((p) => p.createdAt.desc())
                 .limit(100)
@@ -115,7 +115,7 @@ export function registerReadOnlyTools(server: McpServer) {
         'list_blog_posts',
         { title: 'List blog posts', description: 'List published blog posts.' },
         async () => {
-            const posts = await prisma.orm.public.BlogPost
+            const posts = await prisma.orm.content.BlogPost
                 .where({ published: true })
                 .orderBy((p) => p.publishedAt.desc())
                 .limit(100)
@@ -130,7 +130,7 @@ export function registerReadOnlyTools(server: McpServer) {
         'list_testimonials',
         { title: 'List testimonials', description: 'List published testimonials.' },
         async () => {
-            const testimonials = await prisma.orm.public.Testimonial
+            const testimonials = await prisma.orm.content.Testimonial
                 .orderBy((t) => t.createdAt.desc())
                 .limit(100)
                 .all();

@@ -3,6 +3,7 @@ import { Router, type Response } from 'express';
 import { z } from 'zod';
 import db, { type Db } from '../../../db';
 import { newId, ts } from '../../../prisma/db';
+import { ormModel } from '../../../prisma/modelNamespace';
 import { AuthRequest, requireAuth } from '../../../shared/middleware/auth';
 import { requireAccess } from '../../../shared/middleware/roles';
 import { logAudit } from '../../../shared/services/audit';
@@ -43,7 +44,7 @@ const timestamp = () => z.string().nullable().optional();
 
 function guardedCrud(spec: ResourceSpec, prisma: Db): Router {
   const router = Router();
-  const facade = () => (prisma.orm.public as Record<string, any>)[spec.model];
+  const facade = () => ormModel(prisma, spec.model);
   const money = (payload: Record<string, unknown>) => {
     for (const field of spec.moneyFields ?? []) {
       if (field in payload && payload[field] !== undefined && payload[field] !== null) {

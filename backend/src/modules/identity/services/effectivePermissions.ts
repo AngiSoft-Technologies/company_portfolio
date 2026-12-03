@@ -137,26 +137,26 @@ export async function getEffectivePermissions(
     assignmentRows,
   ] = await Promise.all([
     // 2. ROLE chain
-    prisma.orm.public.EmployeeRoleAssignment
+    prisma.orm.identity.EmployeeRoleAssignment
       .where({ employeeId })
       .include('role', (role) =>
         role.include('rolePermissions', (rps) => rps.include('permission'))
       )
       .all(),
     // 3. PRESET (position default permission keys)
-    prisma.orm.public.Employee
+    prisma.orm.identity.Employee
       .where({ id: employeeId })
       .select('role', 'positionId')
       .first()
       .then((emp) => {
         if (!emp?.positionId) return null;
-        return prisma.orm.public.Position
+        return prisma.orm.people.Position
           .where({ id: emp.positionId })
           .select('defaultPermissionKeys')
           .first();
       }),
     // 5 & 6. Direct EmployeePermission rows (active only)
-    prisma.orm.public.EmployeePermission
+    prisma.orm.identity.EmployeePermission
       .where({ employeeId })
       .all(),
     // 4. ASSIGNMENT joins (preloaded or fetched)
@@ -278,31 +278,31 @@ async function loadAssignmentRows(
   };
 
   const [ptm, pe, bookings, enquiries, publications, serviceAssignments, reviewAssignments] = await Promise.all([
-    prisma.orm.public.ProductTeamMember
+    prisma.orm.content.ProductTeamMember
       .where({ employeeId })
       .select('productId')
       .all(),
-    prisma.orm.public.ProjectEmployee
+    prisma.orm.projects.ProjectEmployee
       .where({ employeeId })
       .select('projectId')
       .all(),
-    prisma.orm.public.Booking
+    prisma.orm.bookings.Booking
       .where({ assignedToId: employeeId })
       .select('id')
       .all(),
-    prisma.orm.public.ContactEnquiry
+    prisma.orm.crm.ContactEnquiry
       .where({ assigneeId: employeeId })
       .select('id')
       .all(),
-    prisma.orm.public.BlogPost
+    prisma.orm.content.BlogPost
       .where({ authorId: employeeId })
       .select('id')
       .all(),
-    optionalAssignmentRows('ServiceTeamMember', () => prisma.orm.public.ServiceTeamMember
+    optionalAssignmentRows('ServiceTeamMember', () => prisma.orm.content.ServiceTeamMember
       .where({ employeeId })
       .select('serviceId')
       .all()),
-    optionalAssignmentRows('TestimonialReviewAssignment', () => prisma.orm.public.TestimonialReviewAssignment
+    optionalAssignmentRows('TestimonialReviewAssignment', () => prisma.orm.content.TestimonialReviewAssignment
       .where({ employeeId })
       .select('testimonialId')
       .all()),
@@ -430,29 +430,29 @@ async function ownsAssignedRecord(employeeId: string, target: AssignmentTarget):
 
   switch (target.type) {
     case 'product':
-      return !!(await prisma.orm.public.ProductTeamMember
+      return !!(await prisma.orm.content.ProductTeamMember
         .where({ productId: target.id, employeeId }).first());
     case 'project':
-      return !!(await prisma.orm.public.ProjectEmployee
+      return !!(await prisma.orm.projects.ProjectEmployee
         .where({ projectId: target.id, employeeId }).first());
     case 'booking':
-      return !!(await prisma.orm.public.Booking
+      return !!(await prisma.orm.bookings.Booking
         .where({ id: target.id, assignedToId: employeeId }).first());
     case 'enquiry': {
       // `assigneeId` is canonical; `assignedStaffId` is the deprecated column
       // still present on older rows. Accept either, never neither.
-      const row: any = await prisma.orm.public.ContactEnquiry
+      const row: any = await prisma.orm.crm.ContactEnquiry
         .where({ id: target.id }).first();
       return !!row && (row.assigneeId === employeeId || row.assignedStaffId === employeeId);
     }
     case 'publication':
-      return !!(await prisma.orm.public.BlogPost
+      return !!(await prisma.orm.content.BlogPost
         .where({ id: target.id, authorId: employeeId }).first());
     case 'service':
-      return !!(await prisma.orm.public.ServiceTeamMember
+      return !!(await prisma.orm.content.ServiceTeamMember
         .where({ serviceId: target.id, employeeId }).first());
     case 'review':
-      return !!(await prisma.orm.public.TestimonialReviewAssignment
+      return !!(await prisma.orm.content.TestimonialReviewAssignment
         .where({ testimonialId: target.id, employeeId }).first());
     default:
       return false;

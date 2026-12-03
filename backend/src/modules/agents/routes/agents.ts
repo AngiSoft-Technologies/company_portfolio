@@ -30,7 +30,7 @@ const patchSchema = z.object({
 });
 
 async function latestRunsByAgent(prisma: Db): Promise<Map<string, any>> {
-    const runs = (await prisma.orm.public.AgentRun
+    const runs = (await prisma.orm.system.AgentRun
         .orderBy((r: any) => r.startedAt.desc())
         .limit(200)
         .all()) as any[];
@@ -48,7 +48,7 @@ export default function agentsRouter(prisma: Db) {
     router.get('/', requireAccess('agents.view', ['ADMIN', 'SUPER_ADMIN']), async (_req: AuthRequest, res) => {
         try {
             await ensureAgentsSeeded(prisma);
-            const agents = (await prisma.orm.public.Agent
+            const agents = (await prisma.orm.system.Agent
                 .orderBy((a: any) => a.key.asc())
                 .all()) as any[];
             const latest = await latestRunsByAgent(prisma);
@@ -73,7 +73,7 @@ export default function agentsRouter(prisma: Db) {
         try {
             const agentKey = typeof req.query.agentKey === 'string' ? req.query.agentKey : undefined;
             const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 50) || 50));
-            let q: any = prisma.orm.public.AgentRun;
+            let q: any = prisma.orm.system.AgentRun;
             if (agentKey) q = q.where({ agentKey });
             const runs = await q
                 .orderBy((r: any) => r.startedAt.desc())
@@ -93,9 +93,9 @@ export default function agentsRouter(prisma: Db) {
     router.get('/:key', requireAccess('agents.view', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
         try {
             await ensureAgentsSeeded(prisma);
-            const agent = await prisma.orm.public.Agent.where({ key: req.params.key }).first();
+            const agent = await prisma.orm.system.Agent.where({ key: req.params.key }).first();
             if (!agent) return res.status(404).json({ error: 'Agent not found' });
-            const runs = await prisma.orm.public.AgentRun
+            const runs = await prisma.orm.system.AgentRun
                 .where({ agentKey: agent.key })
                 .orderBy((r: any) => r.startedAt.desc())
                 .limit(50)
@@ -109,7 +109,7 @@ export default function agentsRouter(prisma: Db) {
     router.post('/:key/run', requireAccess('agents.run', ['ADMIN', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
         try {
             await ensureAgentsSeeded(prisma);
-            const agent = await prisma.orm.public.Agent.where({ key: req.params.key }).first();
+            const agent = await prisma.orm.system.Agent.where({ key: req.params.key }).first();
             if (!agent) return res.status(404).json({ error: 'Agent not found' });
             if (agent.status !== 'active' && req.body?.force !== true) {
                 return res.status(409).json({ error: 'Agent is paused — pass { force: true } to run anyway' });
@@ -128,7 +128,7 @@ export default function agentsRouter(prisma: Db) {
         try {
             const parsed = patchSchema.safeParse(req.body ?? {});
             if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-            const agent = await prisma.orm.public.Agent.where({ key: req.params.key }).first();
+            const agent = await prisma.orm.system.Agent.where({ key: req.params.key }).first();
             if (!agent) return res.status(404).json({ error: 'Agent not found' });
             const patch: Record<string, unknown> = { updatedAt: ts() };
             if (parsed.data.status) patch.status = parsed.data.status;
@@ -139,7 +139,7 @@ export default function agentsRouter(prisma: Db) {
                 patch.nextRunAt = ts(Math.max(Date.now(), base + parsed.data.scheduleMinutes * 60 * 1000));
             }
             if (parsed.data.config) patch.config = parsed.data.config;
-            const updated = await prisma.orm.public.Agent.where({ id: agent.id }).update(patch);
+            const updated = await prisma.orm.system.Agent.where({ id: agent.id }).update(patch);
             res.json({ agent: updated });
         } catch (err: any) {
             res.status(500).json({ error: 'Server error' });

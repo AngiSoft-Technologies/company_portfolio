@@ -167,7 +167,7 @@ export function defaultDestination(employee: EmployeeLike, method: MfaType): str
 
 /** Factors already enrolled for an employee, including legacy TOTP rows. */
 export async function enrolledFactors(employee: EmployeeLike): Promise<MfaType[]> {
-  const rows = await prisma.orm.public.MfaMethod.where({ employeeId: employee.id, enabled: true }).all();
+  const rows = await prisma.orm.identity.MfaMethod.where({ employeeId: employee.id, enabled: true }).all();
   const types = new Set<MfaType>(rows.map((r) => r.type as MfaType));
   // Legacy 2FA users have twoFactorEnabled but no MfaMethod rows at all. Once
   // any modern factor exists, the legacy flag only means "backup codes ready".
@@ -185,7 +185,7 @@ export async function createOtpChallenge(
   const code = generateOtp();
   const challengeId = newId();
   const expiresAt = ts(Date.now() + OTP_TTL_MS);
-  await prisma.orm.public.MfaChallenge.create({
+  await prisma.orm.identity.MfaChallenge.create({
     id: challengeId,
     employeeId: employee.id,
     method,
@@ -196,7 +196,7 @@ export async function createOtpChallenge(
   try {
     await deliverOtp(method, destination, code);
   } catch (err) {
-    await prisma.orm.public.MfaChallenge.where({ id: challengeId }).deleteAndCount().catch(() => 0);
+    await prisma.orm.identity.MfaChallenge.where({ id: challengeId }).deleteAndCount().catch(() => 0);
     throw err;
   }
   return { challengeId, destination, expiresAt };
@@ -224,7 +224,7 @@ function toEmployeeLike(employee: {
 
 async function createTicket(employee: EmployeeLike, method: 'LOGIN' | 'SETUP', ttlMs: number): Promise<string> {
   const ticket = crypto.randomBytes(24).toString('base64url');
-  await prisma.orm.public.MfaChallenge.create({
+  await prisma.orm.identity.MfaChallenge.create({
     id: newId(),
     employeeId: employee.id,
     method,
@@ -236,15 +236,15 @@ async function createTicket(employee: EmployeeLike, method: 'LOGIN' | 'SETUP', t
 
 async function resolveTicket(ticket: string, method: 'LOGIN' | 'SETUP'): Promise<EmployeeLike | null> {
   if (!ticket) return null;
-  const row = await prisma.orm.public.MfaChallenge.where({ challenge: hashTicket(ticket), method }).first();
+  const row = await prisma.orm.identity.MfaChallenge.where({ challenge: hashTicket(ticket), method }).first();
   if (!row || row.consumedAt || tsMs(row.expiresAt) < Date.now()) return null;
-  const employee = await prisma.orm.public.Employee.where({ id: row.employeeId }).first();
+  const employee = await prisma.orm.identity.Employee.where({ id: row.employeeId }).first();
   return employee ? toEmployeeLike(employee) : null;
 }
 
 async function consumeTickets(employeeId: string, method: 'LOGIN' | 'SETUP'): Promise<void> {
-  const tickets = await prisma.orm.public.MfaChallenge.where({ employeeId, method, consumedAt: null }).all();
-  await Promise.all(tickets.map((t) => prisma.orm.public.MfaChallenge.where({ id: t.id }).update({ consumedAt: ts() })));
+  const tickets = await prisma.orm.identity.MfaChallenge.where({ employeeId, method, consumedAt: null }).all();
+  await Promise.all(tickets.map((t) => prisma.orm.identity.MfaChallenge.where({ id: t.id }).update({ consumedAt: ts() })));
 }
 
 /**
@@ -284,7 +284,7 @@ export async function createPasskeyChallenge(
 ): Promise<{ challengeId: string; expiresAt: string }> {
   const challengeId = newId();
   const expiresAt = ts(Date.now() + PASSKEY_TTL_MS);
-  await prisma.orm.public.MfaChallenge.create({
+  await prisma.orm.identity.MfaChallenge.create({
     id: challengeId,
     employeeId: employee.id,
     method,
@@ -295,11 +295,11 @@ export async function createPasskeyChallenge(
 }
 
 export async function getChallenge(id: string) {
-  return prisma.orm.public.MfaChallenge.where({ id }).first();
+  return prisma.orm.identity.MfaChallenge.where({ id }).first();
 }
 
 export async function consumeChallenge(id: string): Promise<void> {
-  await prisma.orm.public.MfaChallenge.where({ id }).update({ consumedAt: ts() });
+  await prisma.orm.identity.MfaChallenge.where({ id }).update({ consumedAt: ts() });
 }
 
 export async function verifyOtpChallenge(
@@ -312,7 +312,7 @@ export async function verifyOtpChallenge(
   if (expected && (challenge.employeeId !== expected.employeeId || challenge.method !== expected.method)) return false;
   if (tsMs(challenge.expiresAt) < Date.now()) return false;
   if (!verifyOtpHash(challenge.codeHash, code)) {
-    await prisma.orm.public.MfaChallenge.where({ id }).update({ attempts: challenge.attempts + 1 });
+    await prisma.orm.identity.MfaChallenge.where({ id }).update({ attempts: challenge.attempts + 1 });
     return false;
   }
   await consumeChallenge(id);
@@ -320,7 +320,7 @@ export async function verifyOtpChallenge(
 }
 
 export async function invalidateChallenge(id: string): Promise<void> {
-  await prisma.orm.public.MfaChallenge.where({ id }).update({ attempts: MAX_CHALLENGE_ATTEMPTS });
+  await prisma.orm.identity.MfaChallenge.where({ id }).update({ attempts: MAX_CHALLENGE_ATTEMPTS });
 }
 
 /** Used by the passkey verifier: fetch a still-valid challenge without consuming it. */
@@ -345,16 +345,16 @@ export async function upsertMfaMethod(
 ): Promise<void> {
   // Any enrolled factor satisfies the login gate; the legacy flag also makes
   // one-time backup codes available for passkey/OTP users.
-  await prisma.orm.public.Employee.where({ id: employee.id }).update({
+  await prisma.orm.identity.Employee.where({ id: employee.id }).update({
     twoFactorEnabled: true,
     mfaRequired: true,
   });
   if (type === 'TOTP' || credentialId) {
     const existing = credentialId
-      ? await prisma.orm.public.MfaMethod.where({ credentialId }).first()
-      : await prisma.orm.public.MfaMethod.where({ employeeId: employee.id, type }).first();
+      ? await prisma.orm.identity.MfaMethod.where({ credentialId }).first()
+      : await prisma.orm.identity.MfaMethod.where({ employeeId: employee.id, type }).first();
     if (existing) {
-      await prisma.orm.public.MfaMethod.where({ id: existing.id }).update({
+      await prisma.orm.identity.MfaMethod.where({ id: existing.id }).update({
         label,
         destination,
         enabled: true,
@@ -363,7 +363,7 @@ export async function upsertMfaMethod(
       return;
     }
   }
-  await prisma.orm.public.MfaMethod.create({
+  await prisma.orm.identity.MfaMethod.create({
     id: newId(),
     employeeId: employee.id,
     type,
@@ -378,20 +378,20 @@ export async function upsertMfaMethod(
 export async function regenerateBackupCodes(employeeId: string): Promise<string[]> {
   const codes = generateBackupCodes();
   const hashes = await hashBackupCodes(codes);
-  await prisma.orm.public.TwoFactorBackupCode.where({ employeeId }).deleteAndCount();
+  await prisma.orm.identity.TwoFactorBackupCode.where({ employeeId }).deleteAndCount();
   await Promise.all(
     hashes.map((codeHash) =>
-      prisma.orm.public.TwoFactorBackupCode.create({ id: newId(), employeeId, codeHash, used: false, createdAt: ts() })
+      prisma.orm.identity.TwoFactorBackupCode.create({ id: newId(), employeeId, codeHash, used: false, createdAt: ts() })
     )
   );
   return codes;
 }
 
 export async function verifyBackupCode(employee: EmployeeLike, code: string): Promise<boolean> {
-  const codes = await prisma.orm.public.TwoFactorBackupCode.where({ employeeId: employee.id, used: false }).all();
+  const codes = await prisma.orm.identity.TwoFactorBackupCode.where({ employeeId: employee.id, used: false }).all();
   for (const row of codes) {
     if (await bcryptCompare(code, row.codeHash)) {
-      await prisma.orm.public.TwoFactorBackupCode.where({ id: row.id }).update({ used: true });
+      await prisma.orm.identity.TwoFactorBackupCode.where({ id: row.id }).update({ used: true });
       return true;
     }
   }

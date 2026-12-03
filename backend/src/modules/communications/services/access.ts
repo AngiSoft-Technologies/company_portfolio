@@ -42,7 +42,7 @@ export function hasGrantScope(grant: any, scope: GrantScope): boolean {
 
 export async function getGrant(prisma: Db, accountId: string, employeeId: string | undefined): Promise<any | null> {
   if (!employeeId) return null;
-  return prisma.orm.public.CommunicationGrant
+  return prisma.orm.communications.CommunicationGrant
     .where({ accountId, employeeId } as any)
     .first()
     .catch(() => null) as Promise<any | null>;

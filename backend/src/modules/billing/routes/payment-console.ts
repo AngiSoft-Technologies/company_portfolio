@@ -39,7 +39,7 @@ export default function paymentConsoleRouter(prisma: Db) {
 
     /** Idempotent find-then-write mirror for a (provider, uniqueKey) row. */
     async function mirrorChannel(tx: any, row: Record<string, any>) {
-        const existing = await tx.orm.public.PaymentChannel
+        const existing = await tx.orm.finance.PaymentChannel
             .where({ providerChannelId: String(row.id) })
             .first();
         const data = {
@@ -54,9 +54,9 @@ export default function paymentConsoleRouter(prisma: Db) {
             meta: row as any,
         };
         if (existing) {
-            await tx.orm.public.PaymentChannel.where({ id: existing.id }).update(data);
+            await tx.orm.finance.PaymentChannel.where({ id: existing.id }).update(data);
         } else {
-            await tx.orm.public.PaymentChannel.create({
+            await tx.orm.finance.PaymentChannel.create({
                     id: newId(),
                     updatedAt: ts(),
                 ...data,
@@ -71,14 +71,14 @@ export default function paymentConsoleRouter(prisma: Db) {
         try {
             const dayAgo = ts(Date.now() - 24 * 60 * 60 * 1000);
             const [channels, wallets, pending, succeededToday, recentPayments] = await Promise.all([
-                prisma.orm.public.PaymentChannel.orderBy((c) => c.createdAt.desc()).limit(500).all(),
-                prisma.orm.public.PaymentWallet.all(),
-                prisma.orm.public.Payment.where((p) => p.status.eq('PENDING')).aggregate((a) => ({ n: a.count() })),
-                prisma.orm.public.Payment
+                prisma.orm.finance.PaymentChannel.orderBy((c) => c.createdAt.desc()).limit(500).all(),
+                prisma.orm.finance.PaymentWallet.all(),
+                prisma.orm.bookings.Payment.where((p) => p.status.eq('PENDING')).aggregate((a) => ({ n: a.count() })),
+                prisma.orm.bookings.Payment
                     .where((p) => p.status.eq('SUCCEEDED'))
                     .where((p) => p.updatedAt.gte(dayAgo))
                     .aggregate((a) => ({ n: a.count() })),
-                prisma.orm.public.Payment.orderBy((p) => p.createdAt.desc()).limit(10).all(),
+                prisma.orm.bookings.Payment.orderBy((p) => p.createdAt.desc()).limit(10).all(),
             ]);
             res.json({
                 channels,
@@ -106,7 +106,7 @@ export default function paymentConsoleRouter(prisma: Db) {
                     }
                 });
             }
-            const rows = await prisma.orm.public.PaymentChannel
+            const rows = await prisma.orm.finance.PaymentChannel
                 .where((c) => c.provider.eq('PAYHERO'))
                 .orderBy((c) => c.createdAt.desc())
                 .all();
@@ -130,7 +130,7 @@ export default function paymentConsoleRouter(prisma: Db) {
                 prisma,
                 `payhero-channel:${channelType}:${shortCode || ''}:${accountNumber || ''}`,
                 async (tx) => {
-                    const existing = await tx.orm.public.PaymentChannel
+                    const existing = await tx.orm.finance.PaymentChannel
                         .where((c) => and(
                             c.provider.eq('PAYHERO'),
                             c.channelType.eq(channelType),
@@ -145,7 +145,7 @@ export default function paymentConsoleRouter(prisma: Db) {
                     const key = idempotencyKey || generateReference('CH');
                     let row: any;
                     try {
-                        row = await tx.orm.public.PaymentChannel.create({
+                        row = await tx.orm.finance.PaymentChannel.create({
                     id: newId(),
                     updatedAt: ts(),
                             provider: 'PAYHERO',
@@ -161,7 +161,7 @@ export default function paymentConsoleRouter(prisma: Db) {
                             meta: { status: 'REGISTERING', by: req.user?.sub || null },
                         });
                     } catch {
-                        const prior = await tx.orm.public.PaymentChannel.where({ idempotencyKey: key }).first();
+                        const prior = await tx.orm.finance.PaymentChannel.where({ idempotencyKey: key }).first();
                         return prior
                             ? { inProgress: prior.providerChannelId === null, channel: prior }
                             : { inProgress: true, channel: null };
@@ -177,21 +177,21 @@ export default function paymentConsoleRouter(prisma: Db) {
                             description: description || undefined,
                         });
                     } catch (err: any) {
-                        await tx.orm.public.PaymentChannel.where({ id: row.id }).update({
+                        await tx.orm.finance.PaymentChannel.where({ id: row.id }).update({
                             meta: { status: 'FAILED', by: req.user?.sub || null, error: err?.message || String(err) },
                         });
                         throw err;
                     }
 
                     const pid = String(registered.channel?.id ?? registered.channel?.providerChannelId ?? '');
-                    await tx.orm.public.PaymentChannel.where({ id: row.id }).update({
+                    await tx.orm.finance.PaymentChannel.where({ id: row.id }).update({
                         providerChannelId: pid,
                         accountId: registered.channel?.accountId ? String(registered.channel.accountId) : null,
                         isActive: registered.channel?.isActive !== false,
                         transactionType: registered.channel?.transactionType || transactionType || null,
                         meta: { status: 'REGISTERED', by: req.user?.sub || null, ...registered.channel },
                     });
-                    return { registered: true, channel: await tx.orm.public.PaymentChannel.where({ id: row.id }).first() };
+                    return { registered: true, channel: await tx.orm.finance.PaymentChannel.where({ id: row.id }).first() };
                 }
             );
             res.json(result);
@@ -201,11 +201,11 @@ export default function paymentConsoleRouter(prisma: Db) {
     router.patch('/channels/:id', requireAccess('payments.reconcile', WRITE_ROLES), async (req, res) => {
         try {
             const { isActive } = req.body || {};
-            const channel = await prisma.orm.public.PaymentChannel.where({ id: req.params.id }).first();
+            const channel = await prisma.orm.finance.PaymentChannel.where({ id: req.params.id }).first();
             if (!channel) return res.status(404).json({ error: 'Channel not found' });
             // Local active state (PayHero has no documented channel-deactivate
             // endpoint; we mirror our intent and stop routing to it).
-            const updated = await prisma.orm.public.PaymentChannel
+            const updated = await prisma.orm.finance.PaymentChannel
                 .where({ id: channel.id })
                 .update({ isActive: isActive !== false });
             res.json({ channel: updated });
@@ -221,7 +221,7 @@ export default function paymentConsoleRouter(prisma: Db) {
             ]);
             await prisma.transaction(async (tx) => {
                 for (const w of [service, payment]) {
-                    const existing = await tx.orm.public.PaymentWallet
+                    const existing = await tx.orm.finance.PaymentWallet
                         .where({ walletType: w.walletType })
                         .where((x) => x.provider.eq('PAYHERO'))
                         .first();
@@ -232,9 +232,9 @@ export default function paymentConsoleRouter(prisma: Db) {
                         syncedAt: ts(),
                     };
                     if (existing) {
-                        await tx.orm.public.PaymentWallet.where({ id: existing.id }).update(data);
+                        await tx.orm.finance.PaymentWallet.where({ id: existing.id }).update(data);
                     } else {
-                        await tx.orm.public.PaymentWallet.create({
+                        await tx.orm.finance.PaymentWallet.create({
                     id: newId(),
                     updatedAt: ts(),
                             ...data,
@@ -257,7 +257,7 @@ export default function paymentConsoleRouter(prisma: Db) {
             const result = await withScopeLock(prisma, `payhero-topup:${ref}`, async (tx) => {
                 let row: any;
                 try {
-                    row = await tx.orm.public.Payout.create({
+                    row = await tx.orm.finance.Payout.create({
                     id: newId(),
                     updatedAt: ts(),
                         provider: 'PAYHERO', reference: ref, channel: 'topup',
@@ -266,18 +266,18 @@ export default function paymentConsoleRouter(prisma: Db) {
                         currency: 'KES', metadata: null, completedAt: null,
                     });
                 } catch {
-                    const prior = await tx.orm.public.Payout.where({ reference: ref }).first();
+                    const prior = await tx.orm.finance.Payout.where({ reference: ref }).first();
                     return { reused: true, payout: prior };
                 }
                 try {
                     const pushed = await payhero.topUpServiceWallet({ amount: Number(amount), phone });
-                    const updated = await tx.orm.public.Payout.where({ id: row.id }).update({
+                    const updated = await tx.orm.finance.Payout.where({ id: row.id }).update({
                         providerReference: pushed.reference || pushed.checkoutRequestId || null,
                         metadata: pushed as any,
                     });
                     return { payout: updated, pushed };
                 } catch (err: any) {
-                    await tx.orm.public.Payout.where({ id: row.id }).update({
+                    await tx.orm.finance.Payout.where({ id: row.id }).update({
                         metadata: { error: err?.message || String(err) },
                     });
                     throw err;
@@ -299,7 +299,7 @@ export default function paymentConsoleRouter(prisma: Db) {
             const result = await withScopeLock(prisma, `payhero-payout:${ref}`, async (tx) => {
                 let row: any;
                 try {
-                    row = await tx.orm.public.Payout.create({
+                    row = await tx.orm.finance.Payout.create({
                     id: newId(),
                     updatedAt: ts(),
                         provider: 'PAYHERO', reference: ref, channel,
@@ -309,7 +309,7 @@ export default function paymentConsoleRouter(prisma: Db) {
                         currency: 'KES', metadata: null, completedAt: null,
                     });
                 } catch {
-                    const prior = await tx.orm.public.Payout.where({ reference: ref }).first();
+                    const prior = await tx.orm.finance.Payout.where({ reference: ref }).first();
                     return { reused: true, payout: prior };
                 }
                 try {
@@ -318,13 +318,13 @@ export default function paymentConsoleRouter(prisma: Db) {
                         phone: phone || undefined, accountNumber: accountNumber || undefined,
                         networkCode,
                     });
-                    const updated = await tx.orm.public.Payout.where({ id: row.id }).update({
+                    const updated = await tx.orm.finance.Payout.where({ id: row.id }).update({
                         providerReference: pushed.providerReference || pushed.checkoutRequestId || null,
                         metadata: pushed.meta || (pushed as any),
                     });
                     return { payout: updated, pushed };
                 } catch (err: any) {
-                    await tx.orm.public.Payout.where({ id: row.id }).update({
+                    await tx.orm.finance.Payout.where({ id: row.id }).update({
                         status: 'FAILED',
                         metadata: { error: err?.message || String(err) },
                     });
@@ -339,8 +339,8 @@ export default function paymentConsoleRouter(prisma: Db) {
         try {
             const status = String(req.query.status || '');
             const query = status
-                ? prisma.orm.public.Payout.where((p) => p.status.eq(status))
-                : prisma.orm.public.Payout;
+                ? prisma.orm.finance.Payout.where((p) => p.status.eq(status))
+                : prisma.orm.finance.Payout;
             const rows = await query.orderBy((p) => p.createdAt.desc()).limit(200).all();
             res.json({ payouts: rows });
         } catch (err) { handleErr(res, err); }
@@ -357,7 +357,7 @@ export default function paymentConsoleRouter(prisma: Db) {
                 .map((t: any) => t.external_reference || t.ExternalReference)
                 .filter(Boolean) as string[];
             const ours = refs.length
-                ? await prisma.orm.public.Payment
+                ? await prisma.orm.bookings.Payment
                     .where((p) => p.reference.in(refs))
                     .where((p) => p.provider.eq('PAYHERO'))
                     .select('id', 'reference', 'status', 'amount')
@@ -425,7 +425,7 @@ export default function paymentConsoleRouter(prisma: Db) {
             const result = await withScopeLock(prisma, `paystack-subaccount:${key}`, async (tx) => {
                 let row: any;
                 try {
-                    row = await tx.orm.public.PaymentChannel.create({
+                    row = await tx.orm.finance.PaymentChannel.create({
                     id: newId(),
                     updatedAt: ts(),
                         provider: 'PAYSTACK', channelType: 'subaccount',
@@ -440,7 +440,7 @@ export default function paymentConsoleRouter(prisma: Db) {
                         meta: { status: 'CREATING', by: req.user?.sub || null },
                     });
                 } catch {
-                    const prior = await tx.orm.public.PaymentChannel.where({ idempotencyKey: key }).first();
+                    const prior = await tx.orm.finance.PaymentChannel.where({ idempotencyKey: key }).first();
                     return prior ? { reused: true, subaccount: prior } : { inProgress: true, subaccount: null };
                 }
                 try {
@@ -448,7 +448,7 @@ export default function paymentConsoleRouter(prisma: Db) {
                         businessName, accountNumber, settlementBank,
                         percentageCharge: Number(percentageCharge) || 100, description,
                     });
-                    await tx.orm.public.PaymentChannel.where({ id: row.id }).update({
+                    await tx.orm.finance.PaymentChannel.where({ id: row.id }).update({
                         providerChannelId: String(created?.id ?? created?.subaccount_code ?? key),
                         accountId: created?.subaccount_code || null,
                         isActive: true,
@@ -456,10 +456,10 @@ export default function paymentConsoleRouter(prisma: Db) {
                     });
                     return {
                         subaccount: created,
-                        row: await tx.orm.public.PaymentChannel.where({ id: row.id }).first(),
+                        row: await tx.orm.finance.PaymentChannel.where({ id: row.id }).first(),
                     };
                 } catch (err: any) {
-                    await tx.orm.public.PaymentChannel.where({ id: row.id }).update({
+                    await tx.orm.finance.PaymentChannel.where({ id: row.id }).update({
                         meta: { status: 'FAILED', by: req.user?.sub || null, error: err?.message || String(err) },
                     });
                     throw err;

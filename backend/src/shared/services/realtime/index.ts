@@ -168,7 +168,7 @@ export function initRealtime(server: HttpServer, origins: string[]): Server {
 
         if (bookingId && typeof bookingId === 'string') {
           if (!auth?.role) return done({ ok: false, error: 'authenticated_only' });
-          booking = await prisma.orm.public.Booking
+          booking = await prisma.orm.bookings.Booking
             .where({ id: bookingId })
             .select('id', 'assignedToId')
             .first();
@@ -179,7 +179,7 @@ export function initRealtime(server: HttpServer, origins: string[]): Server {
           }
         } else if (typeof reference === 'string' && typeof token === 'string') {
           // Anonymous customer proves knowledge of the tracking token.
-          booking = await prisma.orm.public.Booking
+          booking = await prisma.orm.bookings.Booking
             .where({ publicReference: reference, trackingToken: token })
             .select('id')
             .first();

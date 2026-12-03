@@ -19,7 +19,7 @@ export default function certificationsRouter(prisma: Db = db) {
     const router = Router();
 
     const auditCertification = async (req: AuthRequest, action: string, entityId?: string) => {
-        await prisma.orm.public.AuditLog.create({
+        await prisma.orm.security.AuditLog.create({
             id: newId(),
             actorId: req.user?.sub ?? null,
             actorRole: (req.user?.role ?? null) as any,
@@ -30,7 +30,7 @@ export default function certificationsRouter(prisma: Db = db) {
     };
 
     router.get('/admin', requireAuth, requireAccess('certifications.view', ['ADMIN', 'HR', 'MANAGER']), async (_req: AuthRequest, res) => {
-        const certs = await prisma.orm.public.Certification
+        const certs = await prisma.orm.people.Certification
             .include('employee', (e: any) => e.select('id', 'firstName', 'lastName', 'username', 'email'))
             .orderBy((c: any) => c.createdAt.desc())
             .all();
@@ -39,7 +39,7 @@ export default function certificationsRouter(prisma: Db = db) {
 
     router.get('/my', requireAuth, async (req: AuthRequest, res) => {
         if (!req.user?.sub) return res.status(401).json({ error: 'Not authenticated' });
-        const certs = await prisma.orm.public.Certification
+        const certs = await prisma.orm.people.Certification
             .where({ employeeId: req.user.sub })
             .orderBy((c: any) => c.createdAt.desc())
             .all();
@@ -47,7 +47,7 @@ export default function certificationsRouter(prisma: Db = db) {
     });
 
     router.get('/staff/:employeeId', async (req, res) => {
-        const certs = await prisma.orm.public.Certification
+        const certs = await prisma.orm.people.Certification
             .where({ employeeId: req.params.employeeId })
             .orderBy((c: any) => c.createdAt.desc())
             .all();
@@ -61,7 +61,7 @@ export default function certificationsRouter(prisma: Db = db) {
         const employeeId = parsed.data.employeeId && ['ADMIN', 'HR', 'MANAGER', 'SUPER_ADMIN'].includes(req.user.role ?? '')
             ? parsed.data.employeeId
             : req.user.sub;
-        const cert = await prisma.orm.public.Certification.create({
+        const cert = await prisma.orm.people.Certification.create({
             id: newId(),
             updatedAt: ts(),
             employeeId,
@@ -76,7 +76,7 @@ export default function certificationsRouter(prisma: Db = db) {
 
     router.put('/:id', requireAuth, requirePermission('profile.update_own'), async (req: AuthRequest, res) => {
         if (!req.user?.sub) return res.status(401).json({ error: 'Not authenticated' });
-        const cert = await prisma.orm.public.Certification.where({ id: req.params.id }).first();
+        const cert = await prisma.orm.people.Certification.where({ id: req.params.id }).first();
         if (!cert) return res.status(404).json({ error: 'Not found' });
         if (cert.employeeId !== req.user.sub && !['SUPER_ADMIN', 'ADMIN', 'HR'].includes(req.user.role ?? '')) {
             return res.status(403).json({ error: 'Not authorized' });
@@ -85,19 +85,19 @@ export default function certificationsRouter(prisma: Db = db) {
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const payload: any = {};
         for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) payload[k] = v;
-        const updated = await prisma.orm.public.Certification.where({ id: req.params.id }).update(payload);
+        const updated = await prisma.orm.people.Certification.where({ id: req.params.id }).update(payload);
         await auditCertification(req, 'certification.update', updated?.id);
         res.json(updated);
     });
 
     router.delete('/:id', requireAuth, requirePermission('profile.update_own'), async (req: AuthRequest, res) => {
         if (!req.user?.sub) return res.status(401).json({ error: 'Not authenticated' });
-        const cert = await prisma.orm.public.Certification.where({ id: req.params.id }).first();
+        const cert = await prisma.orm.people.Certification.where({ id: req.params.id }).first();
         if (!cert) return res.status(404).json({ error: 'Not found' });
         if (cert.employeeId !== req.user.sub && !['SUPER_ADMIN', 'ADMIN', 'HR'].includes(req.user.role ?? '')) {
             return res.status(403).json({ error: 'Not authorized' });
         }
-        await prisma.orm.public.Certification.where({ id: req.params.id }).delete();
+        await prisma.orm.people.Certification.where({ id: req.params.id }).delete();
         await auditCertification(req, 'certification.delete', req.params.id);
         res.json({ ok: true });
     });

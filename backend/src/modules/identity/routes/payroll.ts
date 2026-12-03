@@ -71,7 +71,7 @@ const generateSchema = z.object({
 async function employeeNames(prisma: Db, ids: string[]) {
     const unique = [...new Set(ids.filter(Boolean))];
     if (!unique.length) return new Map<string, any>();
-    const rows = await prisma.orm.public.Employee
+    const rows = await prisma.orm.identity.Employee
         .where((e: any) => e.id.in(unique))
         .all();
     const wanted = new Set(unique);
@@ -90,6 +90,62 @@ async function employeeNames(prisma: Db, ids: string[]) {
 const sumDeductions = (list: Array<{ amount: number }> | null | undefined) =>
     (Array.isArray(list) ? list : []).reduce((s, d) => s + Number(d.amount || 0), 0);
 
+async function payslipLines(prisma: Db, payslipId: string) {
+    return await prisma.orm.people.PayslipLineItem.where({ payslipId })
+        .orderBy((line: any) => line.sortOrder.asc())
+        .all() as any[];
+}
+
+function presentPayslip(row: any, lines: any[]) {
+    return {
+        ...row,
+        earnings: lines.filter((line) => line.kind === 'EARNING'),
+        deductions: lines.filter((line) => line.kind === 'DEDUCTION')
+            .map(({ label, amount, statutory }: any) => ({ label, amount, ...(statutory ? { statutory: true } : {}) })),
+    };
+}
+
+async function replacePayslipLines(prisma: Db, payslipId: string, kind: 'EARNING' | 'DEDUCTION', items: Array<{ label: string; amount: number; statutory?: boolean }>) {
+    await prisma.transaction(async (tx) => {
+        const existing = await tx.orm.people.PayslipLineItem.where({ payslipId })
+            .orderBy((line: any) => line.sortOrder.asc()).all() as any[];
+        for (const line of existing.filter((row) => row.kind === kind)) {
+            await tx.orm.people.PayslipLineItem.where({ id: line.id }).delete();
+        }
+        for (const [sortOrder, item] of items.entries()) {
+            await tx.orm.people.PayslipLineItem.create({
+                id: newId(), payslipId, kind, label: item.label, amount: item.amount as any,
+                statutory: item.statutory ?? false, sortOrder, code: null, createdAt: ts(),
+            } as any);
+        }
+    });
+}
+
+async function salaryComponents(prisma: Db, salaryStructureId: string) {
+    return await prisma.orm.people.SalaryStructureComponent.where({ salaryStructureId })
+        .where((line: any) => line.isActive.eq(true))
+        .orderBy((line: any) => line.sortOrder.asc())
+        .all() as any[];
+}
+
+async function replaceSalaryComponents(prisma: Db, salaryStructureId: string, kind: 'EARNING' | 'DEDUCTION', items: Array<{ label: string; amount: number; statutory?: boolean }>) {
+    await prisma.transaction(async (tx) => {
+        const existing = await tx.orm.people.SalaryStructureComponent.where({ salaryStructureId })
+            .where((line: any) => line.isActive.eq(true))
+            .orderBy((line: any) => line.sortOrder.asc()).all() as any[];
+        for (const component of existing.filter((row) => row.kind === kind)) {
+            await tx.orm.people.SalaryStructureComponent.where({ id: component.id }).delete();
+        }
+        for (const [sortOrder, item] of items.entries()) {
+            await tx.orm.people.SalaryStructureComponent.create({
+                id: newId(), salaryStructureId, kind, label: item.label, amount: item.amount as any,
+                statutory: item.statutory ?? false, taxable: kind === 'EARNING', sortOrder,
+                isActive: true, code: null, createdAt: ts(), updatedAt: ts(),
+            } as any);
+        }
+    });
+}
+
 export default function payrollRouter(prisma: Db = db) {
     const router = Router();
     router.use(requireAuth);
@@ -97,11 +153,12 @@ export default function payrollRouter(prisma: Db = db) {
     // Own payslips — always allowed for authenticated staff.
     router.get('/me', async (req: AuthRequest, res) => {
         try {
-            const rows = await prisma.orm.public.Payslip
+            const rows = await prisma.orm.people.Payslip
                 .where({ employeeId: req.user!.sub })
                 .orderBy((p: any) => p.period.desc())
                 .all();
-            res.json(rows);
+            const result = await Promise.all((rows as any[]).map(async (row) => presentPayslip(row, await payslipLines(prisma, row.id))));
+            res.json(result);
         } catch (err: any) {
             res.status(500).json({ error: 'Server error' });
         }
@@ -117,14 +174,18 @@ export default function payrollRouter(prisma: Db = db) {
                 ...(status ? [(p: any) => p.status.eq(String(status))] : []),
             ];
             const query: any = conds.length
-                ? prisma.orm.public.Payslip.where((p: any) => and(...conds.map((c) => c(p))))
-                : prisma.orm.public.Payslip;
+                ? prisma.orm.people.Payslip.where((p: any) => and(...conds.map((c) => c(p))))
+                : prisma.orm.people.Payslip;
             const rows = await query
                 .orderBy((p: any) => p.period.desc())
                 .limit(500)
                 .all();
             const names = await employeeNames(prisma, rows.map((r: any) => r.employeeId));
-            res.json(rows.map((r: any) => ({ ...r, employee: names.get(r.employeeId) ?? null })));
+            const result = await Promise.all((rows as any[]).map(async (r) => ({
+                ...presentPayslip(r, await payslipLines(prisma, r.id)),
+                employee: names.get(r.employeeId) ?? null,
+            })));
+            res.json(result);
         } catch (err: any) {
             res.status(500).json({ error: 'Server error' });
         }
@@ -136,7 +197,7 @@ export default function payrollRouter(prisma: Db = db) {
         try {
             const data = parsed.data;
             if (data.payrollRunId) {
-                const run = await prisma.orm.public.PayrollRun.where({ id: data.payrollRunId }).first();
+                const run = await prisma.orm.people.PayrollRun.where({ id: data.payrollRunId }).first();
                 if (!run) return res.status(400).json({ error: 'Payroll run not found' });
                 if ((run as any).status !== 'draft') {
                     return res.status(409).json({ error: 'Payslips can only be added to a draft payroll run' });
@@ -150,12 +211,11 @@ export default function payrollRouter(prisma: Db = db) {
             const net = data.netAmount != null
                 ? Number(data.netAmount)
                 : Math.max(0, gross - sumDeductions(deductions));
-            const created = await prisma.orm.public.Payslip.create({
+            const created = await prisma.orm.people.Payslip.create({
                 id: newId(),
                 employeeId: data.employeeId,
                 period: data.period,
                 grossAmount: gross as any,
-                deductions: deductions as any,
                 netAmount: net as any,
                 currency: (data.currency ?? 'KES').toUpperCase(),
                 payrollRunId: data.payrollRunId ?? null,
@@ -163,6 +223,7 @@ export default function payrollRouter(prisma: Db = db) {
                 notes: data.notes ?? null,
                 updatedAt: ts(),
             });
+            await replacePayslipLines(prisma, String(created!.id), 'DEDUCTION', deductions);
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -171,7 +232,7 @@ export default function payrollRouter(prisma: Db = db) {
                 entityId: created!.id,
                 meta: { employeeId: data.employeeId, period: data.period, net },
             });
-            res.status(201).json(created);
+            res.status(201).json(presentPayslip(created, await payslipLines(prisma, String(created!.id))));
         } catch (err: any) {
             res.status(400).json({ error: err.message });
         }
@@ -181,7 +242,7 @@ export default function payrollRouter(prisma: Db = db) {
         const parsed = updateSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
-            const existing = await prisma.orm.public.Payslip.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Payslip.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Payslip not found' });
             if (String((existing as any).status) !== 'draft') {
                 return res.status(409).json({ error: 'Only draft payslips can be edited' });
@@ -189,16 +250,18 @@ export default function payrollRouter(prisma: Db = db) {
             const data = parsed.data;
             const payload: any = { updatedAt: ts() };
             if (data.grossAmount !== undefined) payload.grossAmount = Number(data.grossAmount);
-            if (data.deductions !== undefined) payload.deductions = data.deductions as any;
+            const previousLines = await payslipLines(prisma, String(existing.id));
+            const nextDeductions = data.deductions ?? previousLines.filter((line) => line.kind === 'DEDUCTION');
+            if (data.deductions !== undefined) await replacePayslipLines(prisma, String(existing.id), 'DEDUCTION', data.deductions);
             if (data.netAmount !== undefined) payload.netAmount = Number(data.netAmount);
             else if (data.grossAmount !== undefined || data.deductions !== undefined) {
                 const gross = payload.grossAmount ?? Number((existing as any).grossAmount);
-                const ded = payload.deductions ?? (existing as any).deductions;
+                const ded = nextDeductions;
                 payload.netAmount = Math.max(0, gross - sumDeductions(ded));
             }
             if (data.currency !== undefined) payload.currency = String(data.currency).toUpperCase();
             if (data.notes !== undefined) payload.notes = data.notes;
-            const updated = await prisma.orm.public.Payslip.where({ id: existing.id }).update(payload);
+            const updated = await prisma.orm.people.Payslip.where({ id: existing.id }).update(payload);
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -206,7 +269,7 @@ export default function payrollRouter(prisma: Db = db) {
                 entity: 'Payslip',
                 entityId: existing.id,
             });
-            res.json(updated);
+            res.json(presentPayslip(updated, await payslipLines(prisma, String(existing.id))));
         } catch (err: any) {
             res.status(400).json({ error: err.message });
         }
@@ -214,7 +277,7 @@ export default function payrollRouter(prisma: Db = db) {
 
     router.post('/admin/:id/approve', requirePermission('payroll.approve'), async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.Payslip.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Payslip.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Payslip not found' });
             if (String((existing as any).status) !== 'draft') {
                 return res.status(409).json({ error: `Cannot approve a ${String((existing as any).status)} payslip` });
@@ -222,7 +285,7 @@ export default function payrollRouter(prisma: Db = db) {
             if ((existing as any).employeeId === req.user!.sub) {
                 return res.status(403).json({ error: 'Cannot approve your own payslip' });
             }
-            const updated = await prisma.orm.public.Payslip.where({ id: existing.id }).update({
+            const updated = await prisma.orm.people.Payslip.where({ id: existing.id }).update({
                 status: 'approved',
                 approvedById: req.user!.sub,
                 approvedAt: ts(),
@@ -251,12 +314,12 @@ export default function payrollRouter(prisma: Db = db) {
 
     router.post('/admin/:id/mark-paid', requirePermission('payroll.mark_paid'), async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.Payslip.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Payslip.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Payslip not found' });
             if (String((existing as any).status) !== 'approved') {
                 return res.status(409).json({ error: 'Only approved payslips can be marked paid' });
             }
-            const updated = await prisma.orm.public.Payslip.where({ id: existing.id }).update({
+            const updated = await prisma.orm.people.Payslip.where({ id: existing.id }).update({
                 status: 'paid',
                 paidAt: ts(),
                 updatedAt: ts(),
@@ -286,13 +349,13 @@ export default function payrollRouter(prisma: Db = db) {
     // payslips can be sent (drafts are still editable).
     router.post('/admin/:id/send', requirePermission('payroll.manage'), async (req: AuthRequest, res) => {
         try {
-            const slip = await prisma.orm.public.Payslip.where({ id: req.params.id }).first();
+            const slip = await prisma.orm.people.Payslip.where({ id: req.params.id }).first();
             if (!slip) return res.status(404).json({ error: 'Payslip not found' });
             const status = String((slip as any).status);
             if (status === 'draft') {
                 return res.status(409).json({ error: 'Approve the payslip before sending it' });
             }
-            const emp = await prisma.orm.public.Employee.where({ id: (slip as any).employeeId }).first();
+            const emp = await prisma.orm.identity.Employee.where({ id: (slip as any).employeeId }).first();
             const email = (emp as any)?.email;
             if (!email) return res.status(400).json({ error: 'Employee has no email address' });
             const name = [(emp as any).firstName, (emp as any).lastName].filter(Boolean).join(' ') || email;
@@ -300,7 +363,7 @@ export default function payrollRouter(prisma: Db = db) {
             const currency = String((slip as any).currency ?? 'KES');
             const gross = Number((slip as any).grossAmount ?? 0);
             const net = Number((slip as any).netAmount ?? 0);
-            const deductions = Array.isArray((slip as any).deductions) ? (slip as any).deductions : [];
+            const deductions = (await payslipLines(prisma, String((slip as any).id))).filter((line) => line.kind === 'DEDUCTION');
             const dedRows = deductions.map((d: any) =>
                 `<tr><td style="padding:4px 12px 4px 0">${d.label}</td><td style="padding:4px 0;text-align:right">${currency} ${Number(d.amount).toLocaleString()}</td></tr>`).join('');
             await sendMail({
@@ -340,12 +403,12 @@ ${dedRows}
             if (!payhero.isConfigured()) {
                 return res.status(503).json({ error: 'PayHero payouts are not configured' });
             }
-            const slip = await prisma.orm.public.Payslip.where({ id: req.params.id }).first();
+            const slip = await prisma.orm.people.Payslip.where({ id: req.params.id }).first();
             if (!slip) return res.status(404).json({ error: 'Payslip not found' });
             if (String((slip as any).status) !== 'approved') {
                 return res.status(409).json({ error: 'Only approved payslips can be paid out' });
             }
-            const emp = await prisma.orm.public.Employee.where({ id: (slip as any).employeeId }).first();
+            const emp = await prisma.orm.identity.Employee.where({ id: (slip as any).employeeId }).first();
             const phone = String(req.body?.phone ?? (emp as any)?.phone ?? '').trim();
             if (!phone) return res.status(400).json({ error: 'Employee has no phone number for payout' });
             const networkCode = String(req.body?.networkCode ?? 'MPESA');
@@ -353,10 +416,10 @@ ${dedRows}
             if (!(amount > 0)) return res.status(400).json({ error: 'Payslip net amount must be positive' });
             const reference = `SAL-${String((slip as any).id)}`.slice(0, 50);
 
-            const prior = await prisma.orm.public.Payout.where({ reference }).first();
+            const prior = await prisma.orm.finance.Payout.where({ reference }).first();
             if (prior) return res.json({ ok: true, reused: true, payout: prior });
 
-            const payout = await prisma.orm.public.Payout.create({
+            const payout = await prisma.orm.finance.Payout.create({
                 id: newId(),
                 provider: 'PAYHERO',
                 reference,
@@ -374,13 +437,13 @@ ${dedRows}
                     amount, reference, channel: 'mobile', phone, networkCode,
                     description: `Salary ${String((slip as any).period)}`,
                 });
-                await prisma.orm.public.Payout.where({ id: (payout as any).id }).update({
+                await prisma.orm.finance.Payout.where({ id: (payout as any).id }).update({
                     providerReference: pushed.providerReference || pushed.checkoutRequestId || null,
                     status: pushed.success === false ? 'FAILED' : 'PROCESSING',
                     metadata: { ...(pushed.meta || {}), payslipId: (slip as any).id },
                     updatedAt: ts(),
                 });
-                const updatedSlip = await prisma.orm.public.Payslip.where({ id: (slip as any).id }).update({
+                const updatedSlip = await prisma.orm.people.Payslip.where({ id: (slip as any).id }).update({
                     status: 'paid',
                     paidAt: ts(),
                     updatedAt: ts(),
@@ -403,7 +466,7 @@ ${dedRows}
                 });
                 res.json({ ok: true, reused: false, payout, payslip: updatedSlip });
             } catch (err: any) {
-                await prisma.orm.public.Payout.where({ id: (payout as any).id }).update({
+                await prisma.orm.finance.Payout.where({ id: (payout as any).id }).update({
                     status: 'FAILED',
                     metadata: { error: err?.message || String(err), payslipId: (slip as any).id },
                     updatedAt: ts(),
@@ -417,12 +480,12 @@ ${dedRows}
 
     router.delete('/admin/:id', requirePermission('payroll.manage'), async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.Payslip.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.people.Payslip.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Payslip not found' });
             if (String((existing as any).status) !== 'draft') {
                 return res.status(409).json({ error: 'Only draft payslips can be deleted' });
             }
-            await prisma.orm.public.Payslip.where({ id: existing.id }).delete();
+            await prisma.orm.people.Payslip.where({ id: existing.id }).delete();
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -442,7 +505,7 @@ ${dedRows}
 
     router.get('/runs', requirePermission('payroll.view'), async (_req: AuthRequest, res) => {
         try {
-            const rows = await prisma.orm.public.PayrollRun
+            const rows = await prisma.orm.people.PayrollRun
                 .orderBy((r: any) => r.period.desc())
                 .limit(200)
                 .all();
@@ -457,11 +520,11 @@ ${dedRows}
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
             const data = parsed.data;
-            const existing = await prisma.orm.public.PayrollRun.where({ period: data.period }).first();
+            const existing = await prisma.orm.people.PayrollRun.where({ period: data.period }).first();
             if (existing) {
                 return res.status(409).json({ error: `A payroll run already exists for ${data.period}` });
             }
-            const created = await prisma.orm.public.PayrollRun.create({
+            const created = await prisma.orm.people.PayrollRun.create({
                 id: newId(),
                 period: data.period,
                 name: data.name ?? null,
@@ -487,9 +550,9 @@ ${dedRows}
 
     router.get('/runs/:id', requirePermission('payroll.view'), async (req: AuthRequest, res) => {
         try {
-            const run = await prisma.orm.public.PayrollRun.where({ id: req.params.id }).first();
+            const run = await prisma.orm.people.PayrollRun.where({ id: req.params.id }).first();
             if (!run) return res.status(404).json({ error: 'Payroll run not found' });
-            const payslips = await prisma.orm.public.Payslip
+            const payslips = await prisma.orm.people.Payslip
                 .where({ payrollRunId: req.params.id })
                 .orderBy((p: any) => p.employeeId.asc())
                 .all();
@@ -505,12 +568,12 @@ ${dedRows}
 
     router.post('/runs/:id/complete', requirePermission('payroll.approve'), async (req: AuthRequest, res) => {
         try {
-            const run = await prisma.orm.public.PayrollRun.where({ id: req.params.id }).first();
+            const run = await prisma.orm.people.PayrollRun.where({ id: req.params.id }).first();
             if (!run) return res.status(404).json({ error: 'Payroll run not found' });
             if ((run as any).status !== 'draft') {
                 return res.status(409).json({ error: `Run is already ${String((run as any).status)}` });
             }
-            const payslips = await prisma.orm.public.Payslip
+            const payslips = await prisma.orm.people.Payslip
                 .where({ payrollRunId: req.params.id })
                 .all();
             let gross = 0;
@@ -519,9 +582,10 @@ ${dedRows}
             for (const p of payslips as any[]) {
                 gross += Number(p.grossAmount ?? 0);
                 net += Number(p.netAmount ?? 0);
-                deductions += sumDeductions(p.deductions);
+                deductions += sumDeductions((await payslipLines(prisma, String(p.id)))
+                    .filter((line) => line.kind === 'DEDUCTION'));
             }
-            const updated = await prisma.orm.public.PayrollRun
+            const updated = await prisma.orm.people.PayrollRun
                 .where({ id: (run as any).id })
                 .update({
                     status: 'completed',
@@ -548,12 +612,12 @@ ${dedRows}
 
     router.post('/runs/:id/cancel', requirePermission('payroll.manage'), async (req: AuthRequest, res) => {
         try {
-            const run = await prisma.orm.public.PayrollRun.where({ id: req.params.id }).first();
+            const run = await prisma.orm.people.PayrollRun.where({ id: req.params.id }).first();
             if (!run) return res.status(404).json({ error: 'Payroll run not found' });
             if ((run as any).status !== 'draft') {
                 return res.status(409).json({ error: `Run is already ${String((run as any).status)}` });
             }
-            const updated = await prisma.orm.public.PayrollRun
+            const updated = await prisma.orm.people.PayrollRun
                 .where({ id: (run as any).id })
                 .update({ status: 'cancelled', updatedAt: ts() });
             await logAudit({
@@ -576,12 +640,18 @@ ${dedRows}
 
     router.get('/admin/structures', requirePermission('payroll.view'), async (_req: AuthRequest, res) => {
         try {
-            const rows = await prisma.orm.public.SalaryStructure
+            const rows = await prisma.orm.people.SalaryStructure
                 .orderBy((s: any) => s.employeeId.asc())
                 .limit(1000)
                 .all();
             const names = await employeeNames(prisma, rows.map((r: any) => r.employeeId));
-            res.json(rows.map((r: any) => ({ ...r, employee: names.get(r.employeeId) ?? null })));
+            const result = await Promise.all((rows as any[]).map(async (r) => ({
+                ...r,
+                allowances: (await salaryComponents(prisma, r.id)).filter((line) => line.kind === 'EARNING'),
+                deductions: (await salaryComponents(prisma, r.id)).filter((line) => line.kind === 'DEDUCTION'),
+                employee: names.get(r.employeeId) ?? null,
+            })));
+            res.json(result);
         } catch (err: any) {
             res.status(500).json({ error: 'Server error' });
         }
@@ -592,25 +662,25 @@ ${dedRows}
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
             const employeeId = req.params.employeeId;
-            const employee = await prisma.orm.public.Employee.where({ id: employeeId }).first();
+            const employee = await prisma.orm.identity.Employee.where({ id: employeeId }).first();
             if (!employee) return res.status(404).json({ error: 'Employee not found' });
             const data = parsed.data;
-            const existing = await prisma.orm.public.SalaryStructure.where({ employeeId }).first();
+            const existing = await prisma.orm.people.SalaryStructure.where({ employeeId }).first();
             const payload: any = {
                 basicSalary: data.basicSalary as any,
                 currency: (data.currency ?? 'KES').toUpperCase(),
-                allowances: (data.allowances ?? []) as any,
-                deductions: (data.deductions ?? []) as any,
                 isActive: data.isActive ?? true,
                 updatedAt: ts(),
             };
             const saved = existing
-                ? await prisma.orm.public.SalaryStructure.where({ id: (existing as any).id }).update(payload)
-                : await prisma.orm.public.SalaryStructure.create({
+                ? await prisma.orm.people.SalaryStructure.where({ id: (existing as any).id }).update(payload)
+                : await prisma.orm.people.SalaryStructure.create({
                     id: newId(),
                     employeeId,
                     ...payload,
                 });
+            await replaceSalaryComponents(prisma, String((saved as any).id), 'EARNING', data.allowances ?? []);
+            await replaceSalaryComponents(prisma, String((saved as any).id), 'DEDUCTION', data.deductions ?? []);
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -619,7 +689,11 @@ ${dedRows}
                 entityId: (saved as any)?.id ?? employeeId,
                 meta: { employeeId, basicSalary: data.basicSalary },
             });
-            res.json(saved);
+            res.json({
+                ...saved,
+                allowances: await salaryComponents(prisma, String((saved as any).id)).then((rows: any[]) => rows.filter((line) => line.kind === 'EARNING')),
+                deductions: await salaryComponents(prisma, String((saved as any).id)).then((rows: any[]) => rows.filter((line) => line.kind === 'DEDUCTION')),
+            });
         } catch (err: any) {
             res.status(400).json({ error: err.message });
         }
@@ -627,9 +701,9 @@ ${dedRows}
 
     router.delete('/admin/structures/:employeeId', requirePermission('payroll.manage'), async (req: AuthRequest, res) => {
         try {
-            const existing = await prisma.orm.public.SalaryStructure.where({ employeeId: req.params.employeeId }).first();
+            const existing = await prisma.orm.people.SalaryStructure.where({ employeeId: req.params.employeeId }).first();
             if (!existing) return res.status(404).json({ error: 'Salary structure not found' });
-            await prisma.orm.public.SalaryStructure.where({ id: (existing as any).id }).delete();
+            await prisma.orm.people.SalaryStructure.where({ id: (existing as any).id }).delete();
             await logAudit({
                 actorId: req.user!.sub,
                 actorRole: req.user!.role ?? null,
@@ -661,7 +735,7 @@ ${dedRows}
         try {
             const { period, payrollRunId, applyStatutory } = parsed.data;
             if (payrollRunId) {
-                const run = await prisma.orm.public.PayrollRun.where({ id: payrollRunId }).first();
+                const run = await prisma.orm.people.PayrollRun.where({ id: payrollRunId }).first();
                 if (!run) return res.status(400).json({ error: 'Payroll run not found' });
                 if ((run as any).status !== 'draft') {
                     return res.status(409).json({ error: 'Payslips can only be added to a draft payroll run' });
@@ -670,18 +744,19 @@ ${dedRows}
                     return res.status(400).json({ error: 'Period must match the payroll run period' });
                 }
             }
-            const structures = (await prisma.orm.public.SalaryStructure
+            const structures = (await prisma.orm.people.SalaryStructure
                 .where({ isActive: true })
                 .all()) as any[];
             let created = 0;
             let skipped = 0;
             for (const s of structures) {
-                const existing = await prisma.orm.public.Payslip
+                const existing = await prisma.orm.people.Payslip
                     .where({ employeeId: s.employeeId, period })
                     .first();
                 if (existing) { skipped += 1; continue; }
-                const allowances = Array.isArray(s.allowances) ? s.allowances : [];
-                const structureDeductions = Array.isArray(s.deductions) ? s.deductions : [];
+                const components = await salaryComponents(prisma, String(s.id));
+                const allowances = components.filter((line: any) => line.kind === 'EARNING');
+                const structureDeductions = components.filter((line: any) => line.kind === 'DEDUCTION');
                 const gross = Number(s.basicSalary ?? 0) + sumDeductions(allowances);
                 // When statutory computation is requested, structure lines flagged
                 // statutory are replaced by the computed PAYE/SHIF/NSSF/levy set;
@@ -693,12 +768,11 @@ ${dedRows}
                     ]
                     : structureDeductions;
                 const net = Math.max(0, gross - sumDeductions(deductions));
-                await prisma.orm.public.Payslip.create({
+                const createdSlip = await prisma.orm.people.Payslip.create({
                     id: newId(),
                     employeeId: s.employeeId,
                     period,
                     grossAmount: gross as any,
-                    deductions: deductions.map(({ label, amount, statutory }: any) => ({ label, amount, ...(statutory ? { statutory: true } : {}) })) as any,
                     netAmount: net as any,
                     currency: String(s.currency ?? 'KES').toUpperCase(),
                     payrollRunId: payrollRunId ?? null,
@@ -706,6 +780,8 @@ ${dedRows}
                     notes: 'Generated from salary structure',
                     updatedAt: ts(),
                 });
+                await replacePayslipLines(prisma, String(createdSlip!.id), 'EARNING', allowances);
+                await replacePayslipLines(prisma, String(createdSlip!.id), 'DEDUCTION', deductions);
                 created += 1;
             }
             await logAudit({

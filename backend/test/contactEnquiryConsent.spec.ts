@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,7 +41,7 @@ import contactEnquiriesRouter from '../src/modules/crm/routes/contact-enquiries'
 import type { Db } from '../src/db';
 
 function appFor(create: ReturnType<typeof vi.fn>) {
-  const prisma = { orm: { public: { ContactEnquiry: { create } } } } as unknown as Db;
+  const prisma = { orm: nsOrm({ ContactEnquiry: { create } }) } as unknown as Db;
   const app = express();
   app.use(express.json());
   app.use('/v1/contact-enquiries', contactEnquiriesRouter(prisma));

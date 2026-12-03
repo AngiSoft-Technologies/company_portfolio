@@ -34,7 +34,7 @@ export default function communicationsAuditRouter(prisma: Db) {
     const actorId = req.query.actorId ? String(req.query.actorId) : undefined;
     const from = req.query.from ? tsMs(String(req.query.from)) : 0;
     const to = req.query.to ? tsMs(String(req.query.to)) : 0;
-    let rows = await prisma.orm.public.AuditLog
+    let rows = await prisma.orm.security.AuditLog
       .orderBy((a: any) => a.createdAt.desc()).limit(limit * 2)
       .all().then((rows: any[]) => rows, () => [] as any[]) as any[];
     rows = rows.filter((row) => String(row.action ?? '').startsWith('communications.')
@@ -54,7 +54,7 @@ export default function communicationsAuditRouter(prisma: Db) {
   router.get('/export', requireAccess('communications.export', ['SUPER_ADMIN']), async (req: AuthRequest, res) => {
     const limit = Math.min(Number(req.query.limit) || 500, 2000);
     const entries = await queryAudit(req, limit);
-    const events = await prisma.orm.public.ProviderEvent
+    const events = await prisma.orm.system.ProviderEvent
       .where({ domain: 'COMMUNICATIONS' } as any)
       .orderBy((e: any) => e.createdAt.desc()).limit(limit)
       .all().then((rows: any[]) => rows, () => [] as any[]) as any[];

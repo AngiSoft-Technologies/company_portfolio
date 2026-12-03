@@ -14,7 +14,7 @@ export async function logAudit(entry: {
             console.warn('Audit logging unavailable');
             return null;
         }
-        return await prisma.orm.public.AuditLog.create({
+        return await prisma.orm.security.AuditLog.create({
             id: newId(),
             actorId: entry.actorId || null,
             actorRole: (entry.actorRole || null) as any,

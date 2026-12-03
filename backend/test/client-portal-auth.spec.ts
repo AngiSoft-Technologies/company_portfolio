@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import bcrypt from 'bcrypt';
@@ -86,12 +87,10 @@ vi.mock('@prisma/orm-postgres/orm-client', async (importOriginal) => {
 
 vi.mock('../src/db', () => ({
   default: {
-    orm: {
-      public: {
-        Client: queryable(stores.clients),
-        ClientAccessToken: queryable(stores.accessTokens),
-      },
-    },
+    orm: nsOrm({
+      Client: queryable(stores.clients),
+      ClientAccessToken: queryable(stores.accessTokens),
+    }),
   },
 }));
 

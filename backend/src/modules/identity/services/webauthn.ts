@@ -38,7 +38,7 @@ function fromBase64Url(value: string): any {
 
 export async function registrationOptions(employee: EmployeeLike, preferRemote = false) {
   const { rpID, rpName, origins } = rpConfig();
-  const existing = await prisma.orm.public.WebAuthnCredential.where({ employeeId: employee.id }).all();
+  const existing = await prisma.orm.identity.WebAuthnCredential.where({ employeeId: employee.id }).all();
   const options = await generateRegistrationOptions({
     rpName,
     rpID,
@@ -79,7 +79,7 @@ export async function verifyRegistration(employee: EmployeeLike, challengeId: st
   const credentialId = info.credential.id;
   const publicKey = toBase64Url(info.credential.publicKey);
   const transports = Array.isArray(response?.response?.transports) ? response.response.transports : [];
-  await prisma.orm.public.WebAuthnCredential.create({
+  await prisma.orm.identity.WebAuthnCredential.create({
     id: newId(),
     employeeId: employee.id,
     credentialId,
@@ -96,7 +96,7 @@ export async function verifyRegistration(employee: EmployeeLike, challengeId: st
 
 export async function authenticationOptions(employee: EmployeeLike) {
   const { rpID } = rpConfig();
-  const credentials = await prisma.orm.public.WebAuthnCredential.where({ employeeId: employee.id }).all();
+  const credentials = await prisma.orm.identity.WebAuthnCredential.where({ employeeId: employee.id }).all();
   if (!credentials.length) return null;
   const options = await generateAuthenticationOptions({
     rpID,
@@ -114,7 +114,7 @@ export async function authenticationOptions(employee: EmployeeLike) {
 export async function verifyAuthentication(employee: EmployeeLike, challengeId: string, response: any) {
   const challenge = await validPasskeyChallenge(challengeId, 'PASSKEY', employee.id);
   if (!challenge || !response?.id) return null;
-  const credential = await prisma.orm.public.WebAuthnCredential.where({ credentialId: String(response.id) }).first();
+  const credential = await prisma.orm.identity.WebAuthnCredential.where({ credentialId: String(response.id) }).first();
   if (!credential || credential.employeeId !== employee.id) return null;
   const { rpID, origins } = rpConfig();
   const expectedChallenge = challenge.challenge as string;
@@ -132,7 +132,7 @@ export async function verifyAuthentication(employee: EmployeeLike, challengeId: 
     requireUserVerification: true,
   });
   if (!verification.verified) return null;
-  await prisma.orm.public.WebAuthnCredential.where({ id: credential.id }).update({
+  await prisma.orm.identity.WebAuthnCredential.where({ id: credential.id }).update({
     counter: verification.authenticationInfo.newCounter,
     backedUp: verification.authenticationInfo.credentialBackedUp,
   });

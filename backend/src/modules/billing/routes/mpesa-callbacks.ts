@@ -57,7 +57,7 @@ async function settlePendingReversal(
   if (!reference) return;
   let entries: any[] = [];
   try {
-    entries = (await prisma.orm.public.LedgerEntry
+    entries = (await prisma.orm.finance.LedgerEntry
       .where({
         provider: 'MPESA' as any,
         externalRef: reference,
@@ -98,7 +98,7 @@ async function settlePendingReversal(
   const finalStatus = successful ? 'COMPLETED' : 'FAILED';
   for (const entry of entries as any[]) {
     const previous = asJsonObject(entry.metadata);
-    await prisma.orm.public.LedgerEntry.where({ id: entry.id } as any).update({
+    await prisma.orm.finance.LedgerEntry.where({ id: entry.id } as any).update({
       status: finalStatus as any,
       metadata: JSON.parse(JSON.stringify({
         ...previous,
@@ -107,7 +107,7 @@ async function settlePendingReversal(
       })),
     } as any).catch(() => undefined);
     if (entry.providerEventId) {
-      await prisma.orm.public.FinanceTransaction
+      await prisma.orm.finance.FinanceTransaction
         .where({ providerEventId: entry.providerEventId, transactionType: 'REVERSAL' } as any)
         .update({ status: finalStatus as any, updatedAt: ts() } as any)
         .catch(() => undefined);
@@ -307,7 +307,7 @@ export default function mpesaCallbacksRouter(prisma: Db) {
 
       const reference = decoded.originatorConversationId;
       if (!reference) return;
-      const payout = await prisma.orm.public.Payout.where({ reference }).first();
+      const payout = await prisma.orm.finance.Payout.where({ reference }).first();
       if (!payout) return;
       const stored = payout as unknown as JsonObject & { id: string; status?: string; amount?: unknown; providerReference?: string };
 
@@ -337,7 +337,7 @@ export default function mpesaCallbacksRouter(prisma: Db) {
       }
 
       const previous = asJsonObject(stored.metadata);
-      await prisma.orm.public.Payout.where({ id: stored.id, status: 'PENDING' }).update({
+      await prisma.orm.finance.Payout.where({ id: stored.id, status: 'PENDING' }).update({
         providerReference: decoded.transactionId || stored.providerReference,
         status: successful ? 'COMPLETED' : 'FAILED',
         metadata: JSON.parse(JSON.stringify({

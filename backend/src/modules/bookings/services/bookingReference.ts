@@ -36,7 +36,7 @@ export async function generatePublicReference(
 ): Promise<string> {
   for (let attempt = 0; attempt < 8; attempt++) {
     const candidate = randomReference();
-    const existing = await prisma.orm.public.Booking
+    const existing = await prisma.orm.bookings.Booking
       .where({ publicReference: candidate })
       .select('id')
       .first();

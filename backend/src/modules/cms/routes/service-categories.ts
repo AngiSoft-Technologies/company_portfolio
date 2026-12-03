@@ -83,7 +83,7 @@ export default function serviceCategoriesRouter(prisma: Db = db) {
         const parsed = updateSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         try {
-            const existing = await prisma.orm.public.ServiceCategory.where({ id: req.params.id }).first();
+            const existing = await prisma.orm.content.ServiceCategory.where({ id: req.params.id }).first();
             if (!existing) return res.status(404).json({ error: 'Not found' });
             const data = parsed.data;
             const slug = data.slug && data.slug.trim() ? data.slug : (data.name ? slugify(data.name) : undefined);
@@ -94,7 +94,7 @@ export default function serviceCategoriesRouter(prisma: Db = db) {
 
             // Keep service labels in sync when category name changes
             if (data.name && data.name !== existing.name) {
-                await prisma.orm.public.Service
+                await prisma.orm.content.Service
                     .where((s: any) => or(s.categoryId.eq(existing.id), s.category.eq(existing.name)))
                     .updateAndCount({ category: data.name });
             }
@@ -107,7 +107,7 @@ export default function serviceCategoriesRouter(prisma: Db = db) {
 
     router.delete('/:id', requireAuth, requireAccess('service_categories.delete', ['ADMIN', 'MARKETING']), async (req: AuthRequest, res) => {
         try {
-            await prisma.orm.public.Service
+            await prisma.orm.content.Service
                 .where({ categoryId: req.params.id })
                 .updateAndCount({ categoryId: null });
             await serviceCategoriesService.delete(req.params.id, req.user);

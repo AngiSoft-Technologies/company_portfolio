@@ -30,19 +30,19 @@ export default function financeBeneficiariesRouter(prisma: Db) {
     const filters: Record<string, unknown> = {};
     if (req.query.channel) filters.channel = String(req.query.channel).toUpperCase();
     if (req.query.isActive !== undefined) filters.isActive = String(req.query.isActive) === 'true';
-    const rows = await allRows(prisma.orm.public.Beneficiary.where(filters as any).orderBy((b: any) => b.createdAt.desc()).all());
+    const rows = await allRows(prisma.orm.finance.Beneficiary.where(filters as any).orderBy((b: any) => b.createdAt.desc()).all());
     return res.json({ beneficiaries: rows });
   }));
 
   router.get(['/beneficiaries/:id', '/:id'], requireAccess('finance.payouts.view', VIEW_ROLES), route(async (req, res) => {
-    const beneficiary = await prisma.orm.public.Beneficiary.where({ id: req.params.id } as any).first();
+    const beneficiary = await prisma.orm.finance.Beneficiary.where({ id: req.params.id } as any).first();
     if (!beneficiary) return res.status(404).json({ error: 'Beneficiary not found' });
     return res.json({ beneficiary });
   }));
 
   router.post(['/', '/beneficiaries'], requireAccess('finance.payouts.create', MANAGE_ROLES), route(async (req: AuthRequest, res) => {
     const body = beneficiarySchema.parse(req.body);
-    const beneficiary = await prisma.orm.public.Beneficiary.create({
+    const beneficiary = await prisma.orm.finance.Beneficiary.create({
       id: newId(),
       name: body.name,
       channel: body.channel,
@@ -66,9 +66,9 @@ export default function financeBeneficiariesRouter(prisma: Db) {
 
   router.patch(['/beneficiaries/:id', '/:id'], requireAccess('finance.payouts.create', MANAGE_ROLES), route(async (req: AuthRequest, res) => {
     const body = beneficiarySchema.partial().parse(req.body);
-    const existing = await prisma.orm.public.Beneficiary.where({ id: req.params.id } as any).first();
+    const existing = await prisma.orm.finance.Beneficiary.where({ id: req.params.id } as any).first();
     if (!existing) return res.status(404).json({ error: 'Beneficiary not found' });
-    const beneficiary = await prisma.orm.public.Beneficiary.where({ id: existing.id }).update({
+    const beneficiary = await prisma.orm.finance.Beneficiary.where({ id: existing.id }).update({
       ...('name' in body ? { name: body.name } : {}),
       ...('channel' in body ? { channel: body.channel } : {}),
       ...('phoneNumber' in body ? { phoneNumber: body.phoneNumber ?? null } : {}),
@@ -88,9 +88,9 @@ export default function financeBeneficiariesRouter(prisma: Db) {
   }));
 
   router.delete(['/beneficiaries/:id', '/:id'], requireAccess('finance.payouts.create', MANAGE_ROLES), route(async (req: AuthRequest, res) => {
-    const existing = await prisma.orm.public.Beneficiary.where({ id: req.params.id } as any).first();
+    const existing = await prisma.orm.finance.Beneficiary.where({ id: req.params.id } as any).first();
     if (!existing) return res.status(404).json({ error: 'Beneficiary not found' });
-    await prisma.orm.public.Beneficiary.where({ id: existing.id }).delete();
+    await prisma.orm.finance.Beneficiary.where({ id: existing.id }).delete();
     await logAudit({
       ...actor(req), action: 'finance.beneficiary.delete', entity: 'Beneficiary', entityId: existing.id,
       meta: { channel: existing.channel },

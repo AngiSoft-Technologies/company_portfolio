@@ -36,7 +36,7 @@ export async function processStkRecoveryOnce(prismaClient: Db, job: StkRecoveryJ
   const checkoutRequestId = String(job.checkoutRequestId ?? '').trim();
   if (!/^[A-Za-z0-9_.:-]+$/.test(checkoutRequestId)) return 'SKIPPED';
 
-  const payment = await prismaClient.orm.public.Payment
+  const payment = await prismaClient.orm.bookings.Payment
     .where({ providerId: checkoutRequestId, provider: 'MPESA' } as never)
     .first()
     .catch(() => null) as PaymentRow | null;

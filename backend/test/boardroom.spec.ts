@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 /**
@@ -55,11 +56,9 @@ function queryable(model: string): any {
 }
 
 const facade: any = {
-    orm: {
-        public: new Proxy({}, {
-            get: (_target, model) => typeof model === 'string' ? queryable(model) : undefined,
-        }),
-    },
+    orm: nsOrm(new Proxy({}, {
+        get: (_target, model) => typeof model === 'string' ? queryable(model) : undefined,
+    })),
     transaction: async (fn: any) => fn(facade),
 };
 

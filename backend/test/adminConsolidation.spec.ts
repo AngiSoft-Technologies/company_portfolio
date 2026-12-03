@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -95,7 +96,7 @@ vi.mock('../src/db', () => {
   for (const name of MODELS) publics[name] = makeTable(name);
 
   const prisma: any = {
-    orm: { public: publics },
+    orm: nsOrm(publics),
     transaction: vi.fn(async (fn: (tx: any) => Promise<any>) => {
       calls.transactions += 1;
       return fn(prisma);

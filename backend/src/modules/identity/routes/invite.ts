@@ -41,7 +41,7 @@ export default function inviteRouter(prisma: Db) {
         if (existing) return res.status(409).json({ error: 'Email already exists' });
         const token = crypto.randomBytes(32).toString('base64url');
         const expiry = ts(Date.now() + 7 * 24 * 60 * 60 * 1000);
-        const employee = await prisma.orm.public.Employee.create({
+        const employee = await prisma.orm.identity.Employee.create({
             id: newId(),
             updatedAt: ts(),
             firstName,
@@ -72,13 +72,13 @@ export default function inviteRouter(prisma: Db) {
         const parsed = acceptSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const { token, password, firstName, lastName } = parsed.data;
-        const emp = await prisma.orm.public.Employee.where({ inviteToken: token }).first();
+        const emp = await prisma.orm.identity.Employee.where({ inviteToken: token }).first();
         if (!emp || emp.passwordHash || emp.acceptedAt) return res.status(400).json({ error: 'Invalid token' });
         if (emp.inviteExpiry && emp.inviteExpiry < ts()) return res.status(400).json({ error: 'Token expired' });
         const pw = checkPasswordStrength(password);
         if (!pw.ok) return res.status(400).json({ error: 'Password too weak', feedback: pw.feedback });
         const hash = await bcrypt.hash(password, 10);
-        await prisma.orm.public.Employee.where({ id: emp.id }).update({
+        await prisma.orm.identity.Employee.where({ id: emp.id }).update({
             passwordHash: hash,
             inviteToken: null,
             inviteExpiry: null,

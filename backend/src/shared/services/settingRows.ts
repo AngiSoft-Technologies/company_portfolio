@@ -34,17 +34,17 @@ function fromOrmRow(row: any): SettingRow {
 
 export async function listSettingRows(): Promise<SettingRow[]> {
   if (!hasRawSql()) {
-    const rows = await prisma.orm.public.Setting.all();
+    const rows = await prisma.orm.system.Setting.all();
     return rows.map(fromOrmRow);
   }
 
   const plan = prisma.raw.sql`
     SELECT "key", "value"::text AS "value", "updatedAt"::text AS "updatedAt"
-    FROM "Setting"`
+    FROM system."Setting"`
     .returnsRow({
-      key: prisma.sql.public.Setting.columns.key,
-      value: prisma.sql.public.Setting.columns.key,
-      updatedAt: prisma.sql.public.Setting.columns.key,
+      key: prisma.sql.system.Setting.columns.key,
+      value: prisma.sql.system.Setting.columns.key,
+      updatedAt: prisma.sql.system.Setting.columns.key,
     })
     .build();
   const rows = (await prisma.runtime().query(plan)) as Array<{
@@ -61,17 +61,17 @@ export async function listSettingRows(): Promise<SettingRow[]> {
 
 export async function getSettingRow(key: string): Promise<SettingRow | null> {
   if (!hasRawSql()) {
-    const row = await prisma.orm.public.Setting.where({ key }).first();
+    const row = await prisma.orm.system.Setting.where({ key }).first();
     return row ? fromOrmRow(row) : null;
   }
 
   const plan = prisma.raw.sql`
     SELECT "key", "value"::text AS "value", "updatedAt"::text AS "updatedAt"
-    FROM "Setting" WHERE "key" = ${key}`
+    FROM system."Setting" WHERE "key" = ${key}`
     .returnsRow({
-      key: prisma.sql.public.Setting.columns.key,
-      value: prisma.sql.public.Setting.columns.key,
-      updatedAt: prisma.sql.public.Setting.columns.key,
+      key: prisma.sql.system.Setting.columns.key,
+      value: prisma.sql.system.Setting.columns.key,
+      updatedAt: prisma.sql.system.Setting.columns.key,
     })
     .build();
   const rows = (await prisma.runtime().query(plan)) as Array<{
@@ -91,19 +91,19 @@ export async function getSettingRow(key: string): Promise<SettingRow | null> {
 /** Upsert a Setting row with a JSON-encoded value. Returns the stored row. */
 export async function writeSettingRow(key: string, value: unknown): Promise<SettingRow> {
   if (!hasRawSql()) {
-    const existing = await prisma.orm.public.Setting.where({ key }).first();
+    const existing = await prisma.orm.system.Setting.where({ key }).first();
     if (existing) {
-      const row = await prisma.orm.public.Setting.where({ key }).update({ value: value as any });
+      const row = await prisma.orm.system.Setting.where({ key }).update({ value: value as any });
       return fromOrmRow(row);
     }
-    const row = await prisma.orm.public.Setting.create({ key, value: value as any, updatedAt: ts() });
+    const row = await prisma.orm.system.Setting.create({ key, value: value as any, updatedAt: ts() });
     return fromOrmRow(row);
   }
 
   const json = JSON.stringify(value);
   if (json === undefined) throw new Error(`Setting ${key} cannot be undefined`);
   const plan = prisma.raw.sql`
-    INSERT INTO "Setting" ("key", "value", "updatedAt")
+    INSERT INTO system."Setting" ("key", "value", "updatedAt")
     VALUES (${key}, ${json}::jsonb, ${ts()})
     ON CONFLICT ("key") DO UPDATE
       SET "value" = EXCLUDED."value", "updatedAt" = EXCLUDED."updatedAt"`
@@ -115,11 +115,11 @@ export async function writeSettingRow(key: string, value: unknown): Promise<Sett
 
 export async function deleteSettingRow(key: string): Promise<void> {
   if (!hasRawSql()) {
-    await prisma.orm.public.Setting.where({ key }).delete();
+    await prisma.orm.system.Setting.where({ key }).delete();
     return;
   }
 
-  const plan = prisma.raw.sql`DELETE FROM "Setting" WHERE "key" = ${key}`
+  const plan = prisma.raw.sql`DELETE FROM system."Setting" WHERE "key" = ${key}`
     .affectedCount()
     .build();
   await prisma.runtime().execute(plan);

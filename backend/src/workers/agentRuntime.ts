@@ -124,7 +124,7 @@ async function releaseRuntimeLock(): Promise<void> {
 /** Mark runs orphaned by a crash/deploy so they don't look "running" forever. */
 async function reapStaleRuns(): Promise<number> {
     try {
-        const stale = (await prisma.orm.public.AgentRun
+        const stale = (await prisma.orm.system.AgentRun
             .where({ status: 'running' })
             .limit(100)
             .all()) as any[];
@@ -132,7 +132,7 @@ async function reapStaleRuns(): Promise<number> {
         let reaped = 0;
         for (const run of stale) {
             if (tsMs(run.startedAt) > cutoff) continue;
-            await prisma.orm.public.AgentRun.where({ id: run.id }).update({
+            await prisma.orm.system.AgentRun.where({ id: run.id }).update({
                 status: 'failed',
                 error: 'Run reaped after exceeding stale-run deadline',
                 finishedAt: ts(),
@@ -151,7 +151,7 @@ async function reapStaleRuns(): Promise<number> {
 
 async function sweepScheduledAgents(): Promise<number> {
     const nowMs = Date.now();
-    const due = (await prisma.orm.public.Agent
+    const due = (await prisma.orm.system.Agent
         .where({ status: 'active' })
         .orderBy((a: any) => a.nextRunAt.asc())
         .limit(MAX_AGENTS_PER_SWEEP)

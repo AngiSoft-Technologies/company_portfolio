@@ -147,7 +147,7 @@ export async function sendMetaConversion(prisma: Db, input: MetaConversionInput)
       },
     );
     if (!response.ok) {
-      await prisma.orm.public.ProviderEvent.where({ id: recorded.event.id } as any)
+      await prisma.orm.system.ProviderEvent.where({ id: recorded.event.id } as any)
         .update({ status: 'FAILED', error: `Meta CAPI HTTP ${response.status}` } as any)
         .catch(() => undefined);
       return { sent: false, reason: `HTTP_${response.status}` };
@@ -166,7 +166,7 @@ export async function sendMetaConversion(prisma: Db, input: MetaConversionInput)
     });
     return { sent: true };
   } catch {
-    await prisma.orm.public.ProviderEvent.where({ id: recorded.event.id } as any)
+    await prisma.orm.system.ProviderEvent.where({ id: recorded.event.id } as any)
       .update({ status: 'FAILED', error: 'Meta CAPI request failed' } as any)
       .catch(() => undefined);
     return { sent: false, reason: 'REQUEST_FAILED' };

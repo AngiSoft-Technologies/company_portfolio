@@ -22,7 +22,7 @@ export default function announcementsRouter(prisma: Db = db) {
 
     router.get('/', async (req, res) => {
         const now = ts();
-        const announcements = await prisma.orm.public.Announcement
+        const announcements = await prisma.orm.system.Announcement
             .where({ published: true })
             .where((a: any) => or(a.expiresAt.isNull(), a.expiresAt.gt(now)))
             .orderBy((a: any) => a.createdAt.desc())
@@ -31,7 +31,7 @@ export default function announcementsRouter(prisma: Db = db) {
     });
 
     router.get('/admin', requireAuth, requireAccess('pages.update_announcements', ['ADMIN', 'MARKETING']), async (req: AuthRequest, res) => {
-        const announcements = await prisma.orm.public.Announcement
+        const announcements = await prisma.orm.system.Announcement
             .orderBy((a: any) => a.createdAt.desc())
             .all();
         res.json(announcements);
@@ -41,7 +41,7 @@ export default function announcementsRouter(prisma: Db = db) {
         const parsed = createSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
         const data = parsed.data;
-        const announcement = await prisma.orm.public.Announcement.create({
+        const announcement = await prisma.orm.system.Announcement.create({
             id: newId(),
             updatedAt: ts(),
             title: data.title,
@@ -66,12 +66,12 @@ export default function announcementsRouter(prisma: Db = db) {
             else payload[k] = v;
         }
         if (parsed.data.published) payload.publishedAt = ts();
-        const announcement = await prisma.orm.public.Announcement.where({ id: req.params.id }).update(payload);
+        const announcement = await prisma.orm.system.Announcement.where({ id: req.params.id }).update(payload);
         res.json(announcement);
     };
 
     const deleteHandler = async (req: AuthRequest, res: any) => {
-        await prisma.orm.public.Announcement.where({ id: req.params.id }).delete();
+        await prisma.orm.system.Announcement.where({ id: req.params.id }).delete();
         res.json({ ok: true });
     };
 

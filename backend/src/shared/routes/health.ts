@@ -11,7 +11,7 @@ export default function healthRouter(prisma: Db) {
         try {
             // Check database connection + get version
             const plan = prisma.raw.sql`SELECT version() AS version`
-                .returnsRow({ version: prisma.sql.public.AboutSection.columns.id })
+                .returnsRow({ version: prisma.sql.content.AboutSection.columns.id })
                 .build();
             await prisma.runtime().query(plan);
             const dbLatency = Date.now() - start;

@@ -27,7 +27,7 @@ export type ProviderSecretKind =
 
 /** Read the newest secret of a kind for a connection, or null when absent. */
 export async function readProviderSecret(prisma: Db, connectionId: string, kind: ProviderSecretKind | string): Promise<string | null> {
-  const row = await prisma.orm.public.ProviderSecret
+  const row = await prisma.orm.system.ProviderSecret
     .where({ connectionId, kind } as any)
     .orderBy((s: any) => s.createdAt.desc())
     .first()
@@ -56,14 +56,14 @@ export async function storeProviderSecret(
   }
   const enc = encryptSecret(value);
   const now = ts();
-  const previous = await prisma.orm.public.ProviderSecret
+  const previous = await prisma.orm.system.ProviderSecret
     .where({ connectionId: input.connectionId, kind: input.kind } as any)
     .all()
     .then((rows: any[]) => rows, () => [] as any[]) as any[];
   for (const row of previous) {
-    await prisma.orm.public.ProviderSecret.where({ id: row.id }).update({ rotatedAt: now } as any).then(() => undefined, () => undefined);
+    await prisma.orm.system.ProviderSecret.where({ id: row.id }).update({ rotatedAt: now } as any).then(() => undefined, () => undefined);
   }
-  const created = await prisma.orm.public.ProviderSecret.create({
+  const created = await prisma.orm.system.ProviderSecret.create({
     id: newId(),
     connectionId: input.connectionId,
     kind: input.kind,

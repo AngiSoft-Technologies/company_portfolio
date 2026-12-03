@@ -23,7 +23,7 @@ export async function sweepRenewalReminders(): Promise<number> {
     const cooldownDays = Math.max(1, Number(process.env.RENEWAL_REMINDER_COOLDOWN_DAYS ?? 30));
     const cutoff = ts(now - cooldownDays * DAY_MS);
 
-    const clients = (await prisma.orm.public.Client
+    const clients = (await prisma.orm.core.Client
         .orderBy((c: any) => c.createdAt.desc())
         .limit(MAX_CLIENTS_SCANNED)
         .select('id', 'name', 'email', 'org')
@@ -35,7 +35,7 @@ export async function sweepRenewalReminders(): Promise<number> {
             const health = await computeClientHealth(prisma as any, client, now);
             if (health.health !== 'renewal_due') continue;
 
-            const recent = await prisma.orm.public.Notification
+            const recent = await prisma.orm.system.Notification
                 .where({ userId: client.id })
                 .where({ userType: 'client' })
                 .where({ _type: 'renewal' })
@@ -44,7 +44,7 @@ export async function sweepRenewalReminders(): Promise<number> {
                 .all();
             if (recent.length > 0) continue;
 
-            await prisma.orm.public.Notification.create({
+            await prisma.orm.system.Notification.create({
                 id: newId(),
                 userId: client.id,
                 userType: 'client',

@@ -30,14 +30,14 @@ export default function communicationsWorkflowRouter(prisma: Db) {
 
   router.post('/conversations/:id/assign', requireAccess('communications.inbox.assign', ['ADMIN', 'SUPER_ADMIN', 'MANAGER']), async (req: AuthRequest, res) => {
     const body = assignSchema.parse(req.body);
-    const conversation = await prisma.orm.public.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const conversation = await prisma.orm.communications.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
     try {
       await assertAccountAccess(prisma, req.user, String(conversation.accountId), 'respond');
     } catch {
       return res.status(403).json({ error: 'Not authorized' });
     }
-    const updated = await prisma.orm.public.Conversation.where({ id: conversation.id }).update({ assigneeId: body.assigneeId, updatedAt: ts() } as any);
+    const updated = await prisma.orm.communications.Conversation.where({ id: conversation.id }).update({ assigneeId: body.assigneeId, updatedAt: ts() } as any);
     if (body.assigneeId) {
       await setConversationParticipant(prisma, {
         conversationId: conversation.id, employeeId: body.assigneeId, role: 'ASSIGNEE', actorId: req.user?.sub,
@@ -53,14 +53,14 @@ export default function communicationsWorkflowRouter(prisma: Db) {
 
   router.post('/conversations/:id/status', requireAccess('communications.inbox.respond', ['ADMIN', 'SUPER_ADMIN', 'MANAGER']), async (req: AuthRequest, res) => {
     const body = statusSchema.parse(req.body);
-    const conversation = await prisma.orm.public.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const conversation = await prisma.orm.communications.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
     try {
       await assertAccountAccess(prisma, req.user, String(conversation.accountId), 'respond');
     } catch {
       return res.status(403).json({ error: 'Not authorized' });
     }
-    const updated = await prisma.orm.public.Conversation.where({ id: conversation.id }).update({ status: body.status, updatedAt: ts() } as any);
+    const updated = await prisma.orm.communications.Conversation.where({ id: conversation.id }).update({ status: body.status, updatedAt: ts() } as any);
     await logAudit({
       actorId: req.user?.sub, actorRole: req.user?.role as any,
       action: 'communications.conversation.status', entity: 'Conversation', entityId: conversation.id,
@@ -71,19 +71,19 @@ export default function communicationsWorkflowRouter(prisma: Db) {
 
   router.post('/conversations/:id/note', requireAccess('communications.inbox.respond', ['ADMIN', 'SUPER_ADMIN', 'MANAGER']), async (req: AuthRequest, res) => {
     const body = z.object({ body: z.string().min(1) }).parse(req.body);
-    const conversation = await prisma.orm.public.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const conversation = await prisma.orm.communications.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
     try {
       await assertAccountAccess(prisma, req.user, String(conversation.accountId), 'respond');
     } catch {
       return res.status(403).json({ error: 'Not authorized' });
     }
-    const note = await prisma.orm.public.ConversationMessage.create({
+    const note = await prisma.orm.communications.ConversationMessage.create({
       id: newId(), conversationId: conversation.id,
       direction: 'INTERNAL', senderType: 'EMPLOYEE', senderId: req.user?.sub ?? null,
       bodyText: body.body, deliveryStatus: 'INTERNAL', createdAt: ts(), sentAt: ts(),
     } as any);
-    await prisma.orm.public.Conversation.where({ id: conversation.id }).update({
+    await prisma.orm.communications.Conversation.where({ id: conversation.id }).update({
       lastMessageAt: ts(), lastMessagePreview: `[note] ${body.body.slice(0, 120)}`, updatedAt: ts(),
     } as any);
     await logAudit({
@@ -97,7 +97,7 @@ export default function communicationsWorkflowRouter(prisma: Db) {
   /** Add/update an internal participant (watcher/assignee/responder). */
   router.post('/conversations/:id/participants', requireAccess('communications.inbox.assign', ['ADMIN', 'SUPER_ADMIN', 'MANAGER']), async (req: AuthRequest, res) => {
     const body = z.object({ employeeId: z.string().min(1), role: z.enum(['ASSIGNEE', 'WATCHER', 'RESPONDER']).default('WATCHER') }).parse(req.body);
-    const conversation = await prisma.orm.public.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const conversation = await prisma.orm.communications.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
     try {
       await assertAccountAccess(prisma, req.user, String(conversation.accountId), 'respond');
@@ -112,7 +112,7 @@ export default function communicationsWorkflowRouter(prisma: Db) {
 
   /** Assistive draft only — never sends, always audited. */
   router.post('/conversations/:id/ai-draft', requireAccess('communications.inbox.respond', ['ADMIN', 'SUPER_ADMIN', 'MANAGER']), async (req: AuthRequest, res) => {
-    const conversation = await prisma.orm.public.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const conversation = await prisma.orm.communications.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
     if (!(await canAccessAccount(prisma, req.user, String(conversation.accountId), 'respond'))) {
       return res.status(403).json({ error: 'Not authorized' });
@@ -130,7 +130,7 @@ export default function communicationsWorkflowRouter(prisma: Db) {
 
   /** Assistive social reply draft (Meta channels only); never auto-sends. */
   router.post('/conversations/:id/social-draft', requireAccess('communications.inbox.respond', ['ADMIN', 'SUPER_ADMIN', 'MANAGER']), async (req: AuthRequest, res) => {
-    const conversation = await prisma.orm.public.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const conversation = await prisma.orm.communications.Conversation.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
     if (!(await canAccessAccount(prisma, req.user, String(conversation.accountId), 'respond'))) {
       return res.status(403).json({ error: 'Not authorized' });

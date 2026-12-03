@@ -16,15 +16,15 @@ export default function financeOverviewRouter(prisma: Db) {
 
   router.get(['/', '/overview'], requireAccess('finance.overview.view', VIEW_ROLES), route(async (req, res) => {
     const [connections, accounts, transactions, payouts, refunds, disputes, settlements, runs, events] = await Promise.all([
-      allRows(prisma.orm.public.ProviderConnection.where({ domain: 'FINANCE' } as any).all()),
-      allRows(prisma.orm.public.FinanceAccount.all()),
-      allRows(prisma.orm.public.FinanceTransaction.all()),
-      allRows(prisma.orm.public.Payout.all()),
-      allRows(prisma.orm.public.Refund.all()),
-      allRows(prisma.orm.public.Dispute.all()),
-      allRows(prisma.orm.public.Settlement.all()),
-      allRows(prisma.orm.public.ReconciliationRun.all()),
-      allRows(prisma.orm.public.ProviderEvent.where({ domain: 'FINANCE' } as any).orderBy((e: any) => e.createdAt.desc()).limit(10).all()),
+      allRows(prisma.orm.system.ProviderConnection.where({ domain: 'FINANCE' } as any).all()),
+      allRows(prisma.orm.finance.FinanceAccount.all()),
+      allRows(prisma.orm.finance.FinanceTransaction.all()),
+      allRows(prisma.orm.finance.Payout.all()),
+      allRows(prisma.orm.finance.Refund.all()),
+      allRows(prisma.orm.finance.Dispute.all()),
+      allRows(prisma.orm.finance.Settlement.all()),
+      allRows(prisma.orm.finance.ReconciliationRun.all()),
+      allRows(prisma.orm.system.ProviderEvent.where({ domain: 'FINANCE' } as any).orderBy((e: any) => e.createdAt.desc()).limit(10).all()),
     ]);
 
     let defaultRail: Record<string, unknown> | null = null;

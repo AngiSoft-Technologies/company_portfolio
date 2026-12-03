@@ -92,7 +92,7 @@ function clearClientRefreshCookie(res: Response): void {
 
 async function revokeClientRefreshSessions(prisma: Db, clientId: string): Promise<void> {
     for (const purpose of CLIENT_REFRESH_PURPOSES) {
-        await prisma.orm.public.ClientAccessToken
+        await prisma.orm.identity.ClientAccessToken
             .where({ clientId, purpose })
             .updateAll({ revokedAt: ts() });
     }
@@ -108,7 +108,7 @@ async function issueClientSession(
 ): Promise<string> {
     const accessToken = signAccessToken({ sub: client.id, type: 'client' });
     const refresh = createRefreshToken();
-    await prisma.orm.public.ClientAccessToken.create({
+    await prisma.orm.identity.ClientAccessToken.create({
         id: newId(),
         clientId: client.id,
         tokenHash: hashToken(refresh),
@@ -125,7 +125,7 @@ async function issueClientSession(
 
 /** Look up a refresh token by hash. Magic-link tokens are never refresh tokens. */
 async function findClientRefreshRow(prisma: Db, token: string): Promise<any | null> {
-    const row = await prisma.orm.public.ClientAccessToken
+    const row = await prisma.orm.identity.ClientAccessToken
         .where({ tokenHash: hashToken(token) })
         .first();
     return row && (CLIENT_REFRESH_PURPOSES as readonly string[]).includes(row.purpose) ? row : null;
@@ -170,11 +170,11 @@ export default function clientPortalRouter(prisma: Db) {
     const requestLink = async (req: Request, res: Response) => {
         try {
             const { email } = requestLinkSchema.parse(req.body);
-            const client = await prisma.orm.public.Client.where({ email: normalizeClientEmail(email) }).first();
+            const client = await prisma.orm.core.Client.where({ email: normalizeClientEmail(email) }).first();
             if (client) {
                 const token = createPlainToken();
                 const accessUrl = `${process.env.FRONTEND_URL || 'https://angisoft.co.ke'}/portal/access?token=${encodeURIComponent(token)}`;
-                await prisma.orm.public.ClientAccessToken.create({
+                await prisma.orm.identity.ClientAccessToken.create({
                     id: newId(),
                     clientId: client.id,
                     tokenHash: hashToken(token),
@@ -211,13 +211,13 @@ export default function clientPortalRouter(prisma: Db) {
         try {
             const { token, remember } = sessionSchema.parse(req.body);
             const tokenHash = hashToken(token);
-            const access = await prisma.orm.public.ClientAccessToken
+            const access = await prisma.orm.identity.ClientAccessToken
                 .where({ tokenHash, purpose: 'portal' })
                 .first();
             if (!access || access.usedAt || access.revokedAt || access.expiresAt < ts()) {
                 return res.status(401).json({ error: 'Invalid or expired portal token' });
             }
-            const claimed = await prisma.orm.public.ClientAccessToken
+            const claimed = await prisma.orm.identity.ClientAccessToken
                 .where((a) => and(
                     a.id.eq(access.id),
                     a.usedAt.isNull(),
@@ -256,7 +256,7 @@ export default function clientPortalRouter(prisma: Db) {
         const invalid = () => res.status(401).json({
             error: 'Invalid email or password. You can also request a secure link by email.',
         });
-        const client = await prisma.orm.public.Client.where({ email }).first();
+        const client = await prisma.orm.core.Client.where({ email }).first();
         if (!client?.passwordHash) return invalid();
         const ok = await bcrypt.compare(password, client.passwordHash);
         if (!ok) {
@@ -284,9 +284,9 @@ export default function clientPortalRouter(prisma: Db) {
             clearClientRefreshCookie(res);
             return res.status(401).json({ error: 'Client session expired. Please sign in again.' });
         }
-        const client = await prisma.orm.public.Client.where({ id: existing.clientId }).first();
+        const client = await prisma.orm.core.Client.where({ id: existing.clientId }).first();
         if (!client) return res.status(401).json({ error: 'Invalid client session' });
-        const claimed = await prisma.orm.public.ClientAccessToken
+        const claimed = await prisma.orm.identity.ClientAccessToken
             .where((a) => and(
                 a.id.eq(existing.id),
                 a.usedAt.isNull(),
@@ -329,9 +329,9 @@ export default function clientPortalRouter(prisma: Db) {
         }
         const strength = checkPasswordStrength(parsed.data.password);
         if (!strength.ok) return res.status(400).json({ error: 'Password too weak', feedback: strength.feedback });
-        const client = await prisma.orm.public.Client.where({ id: req.client!.sub }).first();
+        const client = await prisma.orm.core.Client.where({ id: req.client!.sub }).first();
         if (!client) return res.status(404).json({ error: 'Client not found' });
-        await prisma.orm.public.Client.where({ id: client.id }).update({ passwordHash: await bcrypt.hash(parsed.data.password, 10) });
+        await prisma.orm.core.Client.where({ id: client.id }).update({ passwordHash: await bcrypt.hash(parsed.data.password, 10) });
         // Changing the credential invalidates every existing refresh session;
         // issue one fresh session so the current browser is not interrupted.
         await revokeClientRefreshSessions(prisma, client.id);
@@ -344,7 +344,7 @@ export default function clientPortalRouter(prisma: Db) {
     });
 
     router.get('/profile', requireClientAuth, async (req: ClientPortalRequest, res) => {
-        const client = await prisma.orm.public.Client
+        const client = await prisma.orm.core.Client
             .where({ id: req.client!.sub })
             .select('id', 'name', 'email', 'phone', 'org', 'location', 'avatarUrl', 'verified', 'createdAt')
             .first();
@@ -353,7 +353,7 @@ export default function clientPortalRouter(prisma: Db) {
     });
 
     router.get('/projects', requireClientAuth, async (req: ClientPortalRequest, res) => {
-        const projects = await prisma.orm.public.ClientProject
+        const projects = await prisma.orm.projects.ClientProject
             .where({ clientId: req.client!.sub })
             .orderBy((p) => p.updatedAt.desc())
             .select('id', 'title', 'status', 'progress', 'startedAt', 'dueAt', 'deliveredAt', 'completedAt', 'updatedAt', 'createdAt')
@@ -364,7 +364,7 @@ export default function clientPortalRouter(prisma: Db) {
     });
 
     router.get('/quotes', requireClientAuth, async (req: ClientPortalRequest, res) => {
-        const quotes = await prisma.orm.public.Quote
+        const quotes = await prisma.orm.crm.Quote
             .where({ clientId: req.client!.sub })
             .where((q) => q.status.neq('draft'))
             .orderBy((q) => q.createdAt.desc())
@@ -374,7 +374,7 @@ export default function clientPortalRouter(prisma: Db) {
     });
 
     router.get('/invoices', requireClientAuth, async (req: ClientPortalRequest, res) => {
-        const invoices = await prisma.orm.public.Invoice
+        const invoices = await prisma.orm.crm.Invoice
             .where({ clientId: req.client!.sub })
             .where((i) => i.status.neq('draft'))
             .orderBy((i) => i.createdAt.desc())
@@ -407,7 +407,7 @@ export default function clientPortalRouter(prisma: Db) {
                 return res.status(503).json({ error: `${providerId} is not configured for this deployment` });
             }
 
-            const invoice = await prisma.orm.public.Invoice
+            const invoice = await prisma.orm.crm.Invoice
                 .where({ id: req.params.id })
                 .where({ clientId: req.client!.sub })
                 .first();
@@ -420,7 +420,7 @@ export default function clientPortalRouter(prisma: Db) {
                 return res.status(409).json({ error: 'Invoice has no balance due' });
             }
 
-            const client = await prisma.orm.public.Client
+            const client = await prisma.orm.core.Client
                 .where({ id: req.client!.sub })
                 .select('id', 'name', 'email', 'phone')
                 .first();
@@ -436,7 +436,7 @@ export default function clientPortalRouter(prisma: Db) {
             const paymentReference = generateReference('INV');
             const outcome = await withScopeLock(prisma, `invoice-pay:${invoice.id}`, async (tx) => {
                 // Dedupe: an existing PENDING payment for this invoice wins.
-                const pending = await tx.orm.public.Payment
+                const pending = await tx.orm.bookings.Payment
                     .where({ clientId: req.client!.sub })
                     .where((p: any) => p.status.eq('PENDING'))
                     .orderBy((p: any) => p.createdAt.desc())
@@ -484,7 +484,7 @@ export default function clientPortalRouter(prisma: Db) {
 
                 let row: any = null;
                 try {
-                    row = await tx.orm.public.Payment.create({
+                    row = await tx.orm.bookings.Payment.create({
                         id: newId(),
                         updatedAt: ts(),
                         clientId: req.client!.sub,
@@ -503,8 +503,8 @@ export default function clientPortalRouter(prisma: Db) {
                         })),
                     });
                 } catch {
-                    row = (await tx.orm.public.Payment.where({ reference: paymentReference }).first())
-                        || (await tx.orm.public.Payment.where({ providerId: result.providerId }).first());
+                    row = (await tx.orm.bookings.Payment.where({ reference: paymentReference }).first())
+                        || (await tx.orm.bookings.Payment.where({ providerId: result.providerId }).first());
                     return { existing: row, result };
                 }
                 return { row, result };
@@ -537,12 +537,12 @@ export default function clientPortalRouter(prisma: Db) {
     router.post('/testimonials', requireClientAuth, async (req: ClientPortalRequest, res) => {
         try {
             const body = testimonialSchema.parse(req.body);
-            const client = await prisma.orm.public.Client
+            const client = await prisma.orm.core.Client
                 .where({ id: req.client!.sub })
                 .select('id', 'name', 'org')
                 .first();
             if (!client) return res.status(404).json({ error: 'Client not found' });
-            const testimonial = await prisma.orm.public.Testimonial.create({
+            const testimonial = await prisma.orm.content.Testimonial.create({
                 id: newId(),
                 updatedAt: ts(),
                 name: client.name,
@@ -559,7 +559,7 @@ export default function clientPortalRouter(prisma: Db) {
     });
 
     router.get('/notifications', requireClientAuth, async (req: ClientPortalRequest, res) => {
-        const notifications = await prisma.orm.public.Notification
+        const notifications = await prisma.orm.system.Notification
             .where({ userId: req.client!.sub })
             .where({ userType: 'client' })
             .orderBy((n: any) => n.createdAt.desc())
@@ -572,13 +572,13 @@ export default function clientPortalRouter(prisma: Db) {
         const { ids } = req.body ?? {};
         if (Array.isArray(ids) && ids.length > 0) {
             for (const id of ids.slice(0, 100)) {
-                await prisma.orm.public.Notification
+                await prisma.orm.system.Notification
                     .where({ id: String(id), userId: req.client!.sub })
                     .where({ userType: 'client' })
                     .update({ read: true });
             }
         } else {
-            await prisma.orm.public.Notification
+            await prisma.orm.system.Notification
                 .where({ userId: req.client!.sub })
                 .where({ userType: 'client' })
                 .where({ read: false })
@@ -588,7 +588,7 @@ export default function clientPortalRouter(prisma: Db) {
     });
 
     router.get('/bookings', requireClientAuth, async (req: ClientPortalRequest, res) => {
-        const rows = await prisma.orm.public.Booking
+        const rows = await prisma.orm.bookings.Booking
             .where({ clientId: req.client!.sub })
             .orderBy((b) => b.createdAt.desc())
             .select('id', 'title', 'description', 'projectType', 'status', 'createdAt', 'updatedAt')
@@ -609,7 +609,7 @@ export default function clientPortalRouter(prisma: Db) {
     });
 
     router.get('/projects/:id', requireClientAuth, async (req: ClientPortalRequest, res) => {
-        const project = await prisma.orm.public.ClientProject
+        const project = await prisma.orm.projects.ClientProject
             .where({ id: req.params.id })
             .where({ clientId: req.client!.sub })
             .include('booking', (b) => b.select('id', 'title', 'status', 'projectType', 'createdAt', 'updatedAt'))
@@ -632,12 +632,12 @@ export default function clientPortalRouter(prisma: Db) {
     router.post('/projects/:id/comments', requireClientAuth, async (req: ClientPortalRequest, res) => {
         try {
             const body = commentSchema.parse(req.body);
-            const project = await prisma.orm.public.ClientProject
+            const project = await prisma.orm.projects.ClientProject
                 .where({ id: req.params.id })
                 .where({ clientId: req.client!.sub })
                 .first();
             if (!project) return res.status(404).json({ error: 'Project not found' });
-            const comment = await prisma.orm.public.ProjectComment.create({
+            const comment = await prisma.orm.projects.ProjectComment.create({
                 id: newId(),
                 updatedAt: ts(),
                 projectId: project.id,
@@ -645,7 +645,7 @@ export default function clientPortalRouter(prisma: Db) {
                 body: body.body,
                 visibility: 'CLIENT'
             });
-            await prisma.orm.public.ProjectActivity.create({
+            await prisma.orm.projects.ProjectActivity.create({
                 id: newId(),
                 _type: 'COMMENT_ADDED' as any,
                 clientProjectId: project.id,

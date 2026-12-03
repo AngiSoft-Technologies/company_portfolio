@@ -44,7 +44,7 @@ export default function siteRouter(prisma: Db) {
     const upsertSetting = async (key: string, value: any, req: AuthRequest) => {
         const setting = await writeSettingRow(key, value);
 
-        await prisma.orm.public.AuditLog.create({
+        await prisma.orm.security.AuditLog.create({
             id: newId(),
             actorId: req.user?.sub ?? null,
             actorRole: (req.user?.role as any) ?? null,

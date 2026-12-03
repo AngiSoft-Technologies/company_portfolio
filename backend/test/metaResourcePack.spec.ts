@@ -1,3 +1,4 @@
+import { nsOrm } from './support/nsOrm';
 import { createHash } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -316,7 +317,7 @@ describe('Meta resource pack', () => {
     };
     // Only the ProviderEvent status update is needed; CAPI never touches other models.
     const prismaStub = () => ({
-      orm: { public: { ProviderEvent: { where: () => ({ update: async () => undefined }) } } },
+      orm: nsOrm({ ProviderEvent: { where: () => ({ update: async () => undefined }) } }),
     }) as any;
     const leadEvent = { eventName: 'Lead', eventId: 'lead-1' } as const;
 

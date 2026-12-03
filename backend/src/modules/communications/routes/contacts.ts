@@ -26,7 +26,7 @@ export default function communicationsContactsRouter(prisma: Db) {
   router.get('/', requireAccess('communications.inbox.view', ['ADMIN', 'MANAGER', 'SUPER_ADMIN']), async (req, res) => {
     const limit = Math.min(Number(req.query.limit) || 50, 200);
     const search = req.query.q ? String(req.query.q).toLowerCase() : undefined;
-    let contacts = await prisma.orm.public.Contact
+    let contacts = await prisma.orm.core.Contact
       .orderBy((c: any) => c.updatedAt.desc()).limit(limit * 2)
       .include('identities').all().then((rows: any[]) => rows, () => [] as any[]) as any[];
     if (search) {
@@ -46,7 +46,7 @@ export default function communicationsContactsRouter(prisma: Db) {
       identity: identities[0] ? { ...identities[0] } : null,
     });
     for (const identity of identities.slice(1)) {
-      await prisma.orm.public.ContactIdentity.create({
+      await prisma.orm.core.ContactIdentity.create({
         id: newId(), contactId: contact.id, channel: identity.channel, value: identity.value,
         externalId: identity.externalId ?? identity.value, createdAt: ts(),
       } as any).then(() => undefined, () => undefined);
@@ -56,18 +56,18 @@ export default function communicationsContactsRouter(prisma: Db) {
       action: 'communications.contact.create', entity: 'Contact', entityId: contact.id,
       meta: { channels: identities.map((i) => i.channel) },
     });
-    res.status(201).json({ contact: await prisma.orm.public.Contact.where({ id: contact.id }).include('identities').first() });
+    res.status(201).json({ contact: await prisma.orm.core.Contact.where({ id: contact.id }).include('identities').first() });
   });
 
   router.patch('/:id', requireAccess('communications.inbox.respond', ['ADMIN', 'MANAGER', 'SUPER_ADMIN']), async (req: AuthRequest, res) => {
     const body = contactSchema.omit({ identities: true }).partial().refine((v) => Object.keys(v).length > 0).parse(req.body);
-    const existing = await prisma.orm.public.Contact.where({ id: req.params.id } as any).first().catch(() => null) as any;
+    const existing = await prisma.orm.core.Contact.where({ id: req.params.id } as any).first().catch(() => null) as any;
     if (!existing) return res.status(404).json({ error: 'Not found' });
     const patch: Record<string, unknown> = { updatedAt: ts() };
     for (const key of ['name', 'company', 'notes', 'clientId', 'leadId', 'employeeId'] as const) {
       if (key in body) patch[key] = (body as any)[key] ?? null;
     }
-    const contact = await prisma.orm.public.Contact.where({ id: existing.id }).update(patch as any);
+    const contact = await prisma.orm.core.Contact.where({ id: existing.id }).update(patch as any);
     await logAudit({
       actorId: req.user?.sub, actorRole: req.user?.role as any,
       action: 'communications.contact.update', entity: 'Contact', entityId: existing.id,

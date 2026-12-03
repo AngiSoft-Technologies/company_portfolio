@@ -12,7 +12,7 @@ export default function financeAuditRouter(prisma: Db) {
 
   router.get(['/', '/audit'], requireAccess('finance.audit.view', VIEW_ROLES), route(async (req, res) => {
     const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
-    const rows = await allRows(prisma.orm.public.AuditLog.orderBy((a: any) => a.createdAt.desc()).limit(500).all());
+    const rows = await allRows(prisma.orm.security.AuditLog.orderBy((a: any) => a.createdAt.desc()).limit(500).all());
     const prefix = String(req.query.action || 'finance.').toLowerCase();
     const actorId = req.query.actorId ? String(req.query.actorId) : null;
     const filtered = rows.filter((row) => {

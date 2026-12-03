@@ -10,12 +10,12 @@ const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
 
 export async function retryPendingCommunicationsEvents(): Promise<number> {
   const staleBefore = ts(Date.now() - 60_000);
-  const events = await prisma.orm.public.ProviderEvent
+  const events = await prisma.orm.system.ProviderEvent
     .where((e: any) => e.domain.eq('COMMUNICATIONS'))
     .where((e: any) => e.status.eq('FAILED'))
     .limit(100)
     .all().then((rows: any[]) => rows, () => [] as any[]) as any[];
-  const received = await prisma.orm.public.ProviderEvent
+  const received = await prisma.orm.system.ProviderEvent
     .where((e: any) => e.domain.eq('COMMUNICATIONS'))
     .where((e: any) => e.status.eq('RECEIVED'))
     .where((e: any) => e.createdAt.lte(staleBefore))
@@ -37,7 +37,7 @@ export function registerCommunicationsWebhookWorker() {
   return createWorker(COMMUNICATIONS_WEBHOOK_QUEUE, async (job) => {
     const eventId = job.data?.eventId ? String(job.data.eventId) : null;
     if (!eventId) return;
-    const event = await prisma.orm.public.ProviderEvent.where({ id: eventId } as any).first().catch(() => null) as any;
+    const event = await prisma.orm.system.ProviderEvent.where({ id: eventId } as any).first().catch(() => null) as any;
     if (!event) return;
     await processProviderEvent(prisma, event);
   });
