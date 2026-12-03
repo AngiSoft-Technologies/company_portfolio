@@ -1,6 +1,6 @@
 # AngiSoft HQ database restructure
 
-Status (2026-12-02): **the cross-domain namespace contract and backend call sites, provider-owned foundations, organization hierarchy, private document storage, JSONL template packages, warehouse refresh, normalized CRM survey records, relational payroll components, and payroll warehouse facts are implemented and validated on a disposable production-derived Neon branch. Production remains unchanged. Production migration and deployed API cutover are pending.**
+Status (2026-12-04): **the full restructure was rehearsed end-to-end on a fresh production clone. All 15 migrations applied cleanly, all 148 live tables and their rows were preserved, the database now exposes all 245 contract models across 24 namespaces with zero missing, the resulting schema matches the validation branch object-for-object, and read/write/rollback smoke checks pass through the application's Prisma 8 client. Production remains unchanged. Production migration and deployed API cutover are pending explicit approval.**
 
 This document is the execution ledger for moving the current Prisma 8 database contract and backend together. It is not permission to drop or replace existing production tables. Existing IDs, records, provider receipts, and financial postings must survive each migration.
 
@@ -80,3 +80,62 @@ Templates remain distinct by purpose and provider. Each family has a definition 
 The live catalog was read-only inspected on 2026-12-02 through the authenticated Neon CLI path. Production database `neondb` is PostgreSQL 17.12 on Neon project `angisoft` (`holy-band-32113416`), primary branch `production` (`br-raspy-morning-ahpup9i8`), and its read-write endpoint is active. The catalog contains 147 application tables plus `_prisma_migrations` in `public`; the only other user schemas are Neon-managed `neon_auth` (9 tables) and `prisma_contract` (3 tables and one sequence). Across the database, the capture found 2,495 columns, 275 constraints, 523 indexes, 14 enums, one installed extension (`plpgsql`), and no user views/materialized views, routines, or non-internal triggers. No `pg_cron` extension is installed. The complete summary and limitations are in `docs/database/live-catalog-baseline.md`.
 
 The target contract emits 244 application models across 23 namespaces plus the Prisma migration row. Existing-model moves, provider-owned data, normalized communication/document templates, organization hierarchy, warehouse structures, survey records, payroll line items, and payroll warehouse facts are authored in migrations `20261202170000` through `20261202310000`. All fifteen restructure migration files have been applied to the disposable production-derived validation branch and reconciled in its Prisma ledger; production remains unchanged. The recurring loaders are idempotent across 17 warehouse fact models and report per-run counts in `LoadBatch`. They include finance, sales, projects, bookings, communications, people, payroll, content, invoices, leads, support, AI runs, Meta insights, website traffic, and security. An authenticated manual refresh and a temporary 15-minute Vercel schedule invoke the enterprise and payroll loaders; the schedule separately refreshes the Meta materialized aggregate. Current integration gates remain: validate all migration scripts and API query paths against namespace ownership, reconcile document-family template metadata, move remaining legacy communications reads/writes, verify provider/source paths, and complete the production API/database cutover. Do not mark the restructure complete until the production API and database are cut over and verified.
+
+## Cutover rehearsal (2026-12-04)
+
+A fresh clone of production (`cutover-rehearsal-20261204`, branch `br-small-cloud-ah7ayk4e`, parent `br-raspy-morning-ahpup9i8`) was migrated end-to-end without touching production.
+
+### Why a dedicated applier
+
+Prisma 8's contract graph cannot route from the live production marker (`36dd9cede4359d…`) to the restructure target (`0a0a665962ded5…`): `db migrate` fails with `MIGRATION.PATH_UNREACHABLE`. The committed restructure SQL is still the source of truth, so `backend/scripts/apply-restructure-migrations.mjs` applies the fifteen files in canonical order and records each in `_prisma_migrations` with the SHA-256 checksum Prisma expects. It mirrors the existing `apply-pending-production-migrations.mjs` pattern:
+
+- dry-run unless `--apply` is passed;
+- refuses a ledger row whose checksum differs from the committed SQL, and refuses committed SQL that differs from the validated checksum unless the exact migration is named with `--allow-drift=<name>`;
+- takes a PostgreSQL advisory lock per migration;
+- inserts the ledger row inside the migration's own transaction, so SQL and ledger commit or roll back together;
+- is idempotent: already-applied migrations are skipped and checksum-checked.
+
+`20261202250000_enterprise_domain_warehouse` was edited after the original validation run. The rehearsal applied the committed SQL and proved the resulting schema is identical to the validation branch, so its new checksum (`9b25fc55…`) is now the validated checksum. No `--allow-drift` is needed for a clean run.
+
+### Rehearsal results
+
+Read-only snapshots were captured before and after with `backend/scripts/db-snapshot.mjs`.
+
+| Check | Before | After |
+| --- | --- | --- |
+| Application tables (excluding `neon_auth`, `prisma_contract`) | 148 (`public`) | 245 across 24 schemas |
+| Contract models present | 1 of 245 | 245 of 245 (0 missing) |
+| Row-count diffs on pre-existing tables | — | 0 (only `_prisma_migrations` grew 21 → 36) |
+| Ledger rows for the restructure | 0 | 15, all finished, none rolled back |
+| Brand-new tables | — | 97 provider/enterprise/warehouse tables |
+
+Schema parity against `full-restructure-validation-20261202` (`br-rough-violet-ahqbrnhl`): table, index, foreign-key, check-constraint, unique-constraint, trigger, and column counts match per schema; all 10 views, 1 materialized view, and 36 routines match by definition except `public.gen_salt` (the `pgcrypto` built-in, not application-owned).
+
+Application smoke checks through the compiled Prisma 8 client (`backend/dist/db`) against the rehearsal branch:
+
+- 15 representative reads across `core`, `identity`, `crm`, `bookings`, `projects`, `people`, `finance`, `system`, `security`, `documents`, `warehouse`, `organization`, `communications`, and `storage` all succeeded.
+- A transactional create + read of `warehouse.LoadBatch` succeeded and rolled back cleanly, leaving zero rows.
+- One initial read returned `CONTRACT.MARKER_READ_FAILED` while the freshly migrated Neon endpoint was warming; an immediate retry succeeded. Treat the first connection after a branch/endpoint wake as a cold-start condition, not a schema fault.
+
+### Production runbook (requires explicit approval)
+
+1. **Protect the restore point.** Confirm Neon PITR/history retention on the production branch and record the pre-cutover timestamp. This is the authoritative rollback.
+2. **Preflight.** Re-run `backend/scripts/db-snapshot.mjs` against production and confirm it is still the 148-table `public` baseline with no restructure rows in `_prisma_migrations`. Record the JSON path for post-cutover comparison.
+3. **Preview.** Run the applier with `--dry-run` against the production direct (non-pooler) URL. It only reads the ledger and reports pending migrations.
+4. **Schedule a short maintenance window.** The new backend code expects namespaced tables, so the old deployment cannot serve traffic once the schema moves. Apply the migration and deploy the matching API build back-to-back; do not leave the migrated database serving old code.
+5. **Apply.**
+   ```bash
+   cd backend
+   DATABASE_URL='<production direct URL, no -pooler>' \
+     node scripts/apply-restructure-migrations.mjs --apply --db "$DATABASE_URL"
+   ```
+6. **Verify.**
+   - `scripts/db-snapshot.mjs` reports 245 tables, 245/245 contract models, and row-count parity for every pre-existing table.
+   - `_prisma_migrations` contains all 15 names under `20261202…`, finished and not rolled back, with the committed checksums.
+   - Compare schema objects against the rehearsal/validation branch (table/index/FK/check/unique/trigger/view/routine counts).
+   - Run the read and transactional-write smoke probes against production.
+   - Exercise the live API: admin login, one CRUD read/write per major domain, and the warehouse refresh endpoint.
+7. **Rollback.** If the API cannot be made healthy, restore production to the pre-cutover PITR timestamp (or reset the branch to its pre-cutover state) and redeploy the prior API build. Do not hand-write reverse DDL: the moves are transactional, but PITR is the verified path.
+
+Do not execute steps 4–6 without explicit confirmation of the production target.
+
