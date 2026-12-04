@@ -104,9 +104,29 @@ class RedisCache implements CacheAdapter {
 let adapter: CacheAdapter | null = null;
 const memoryAdapter = new InMemoryCache();
 
+/**
+ * Circuit breaker. A dead Redis endpoint (e.g. a Fly-private Upstash hostname
+ * seen from Vercel, which never resolves) otherwise leaves ioredis in a DNS
+ * retry loop: one failed lookup per cache command, a warning line per request,
+ * and added latency on the hot path. After a failure we fall back to the
+ * in-memory adapter for a cooldown, then retry once so the process can recover
+ * if Redis comes back.
+ */
+const REDIS_COOLDOWN_MS = Math.max(0, Number(process.env.REDIS_COOLDOWN_MS || 60_000));
+let degradedUntil = 0;
+let lastRedisWarning = 0;
+
+function warnRedisOnce(message: string): void {
+    const now = Date.now();
+    if (now - lastRedisWarning < REDIS_COOLDOWN_MS) return;
+    lastRedisWarning = now;
+    console.warn(message);
+}
+
 async function getRedisAdapter(): Promise<CacheAdapter | null> {
     const url = getRedisUrl();
     if (!url) return null;
+    if (Date.now() < degradedUntil) return null;
     if (adapter) return adapter;
     try {
         const { default: Redis } = await import('ioredis');
@@ -115,14 +135,23 @@ async function getRedisAdapter(): Promise<CacheAdapter | null> {
             lazyConnect: true,
             maxRetriesPerRequest: 1,
             enableOfflineQueue: false,
+            // Stop ioredis's own reconnect ladder — the breaker above owns when
+            // we try again.
+            retryStrategy: (times: number) => (times < 2 ? 200 : null),
         });
         client.on('error', (err) => {
-            console.warn('[cache] redis error:', err.message);
+            degradedUntil = Date.now() + REDIS_COOLDOWN_MS;
+            warnRedisOnce(
+                `[cache] redis unavailable, using in-memory cache for ${Math.round(REDIS_COOLDOWN_MS / 1000)}s: ${err.message}`
+            );
+            // Kill the retry loop so no further DNS lookups are queued.
+            client.disconnect();
         });
         adapter = new RedisCache(client);
         return adapter;
     } catch (err) {
-        console.warn('[cache] redis init failed, using in-memory fallback:', err);
+        degradedUntil = Date.now() + REDIS_COOLDOWN_MS;
+        warnRedisOnce(`[cache] redis init failed, using in-memory cache: ${(err as Error).message}`);
         return null;
     }
 }

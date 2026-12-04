@@ -42,6 +42,9 @@ function useRedis(): boolean {
     return Boolean(process.env.REDIS_URL);
 }
 
+/** Log throttle for repeated connection diagnostics from one queue/worker. */
+const QUEUE_WARNING_COOLDOWN_MS = Math.max(0, Number(process.env.QUEUE_WARNING_COOLDOWN_MS || 60_000));
+
 // ─── BullMQ (Redis) backend ────────────────────────────────────────────────
 
 let bullMQQueueMap: Map<string, Queue> | null = null;
@@ -49,6 +52,16 @@ let bullMQWorkerMap: Map<string, Worker> | null = null;
 
 function redisConnection(): ConnectionOptions {
     return redisConnectionOptions() as ConnectionOptions;
+}
+
+/** Throttled connection diagnostics: one line per name per cooldown window. */
+const lastQueueWarning = new Map<string, number>();
+function warnQueue(name: string, err: unknown): void {
+    const now = Date.now();
+    const last = lastQueueWarning.get(name) ?? 0;
+    if (now - last < QUEUE_WARNING_COOLDOWN_MS) return;
+    lastQueueWarning.set(name, now);
+    console.warn(`[queue:${name}] error:`, (err as { message?: string })?.message || err);
 }
 
 function getBullQueue(name: string): Queue {
@@ -61,7 +74,7 @@ function getBullQueue(name: string): Queue {
         queue = new Queue(name, { connection: redisConnection() });
         // Surface connection errors without letting an unhandled 'error' event
         // crash the process when Redis is unreachable.
-        queue.on('error', (err) => console.warn(`[queue:${name}] error:`, err?.message || err));
+        queue.on('error', (err) => warnQueue(name, err));
         bullMQQueueMap.set(name, queue);
     }
     return queue;
@@ -204,7 +217,7 @@ export function createWorker(name: string, processor: JobProcessor) {
             console.error(`Queue job failed (${name}/${job?.id}):`, err);
         });
         worker.on('error', (err) => {
-            console.warn(`[worker:${name}] error:`, err?.message || err);
+            warnQueue(name, err);
         });
         bullMQWorkerMap.set(name, worker);
         return { isRunning: true };

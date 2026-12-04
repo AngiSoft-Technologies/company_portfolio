@@ -69,6 +69,12 @@ export default function healthRouter(prisma: Db) {
         const redisUrl = getRedisUrl();
         if (redisUrl) {
             redisOk = false;
+            // Hostname only — never expose credentials from the URL.
+            try {
+                checks.redisHost = new URL(redisUrl).hostname;
+            } catch {
+                /* malformed URL; ping below reports the failure */
+            }
             try {
                 const Redis = (await import('ioredis')).default;
                 const client = new Redis(redisUrl, {
@@ -82,11 +88,17 @@ export default function healthRouter(prisma: Db) {
                 try {
                     const pong = await Promise.race([client.ping(), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
                     redisOk = pong === 'PONG';
+                    if (!redisOk) checks.redisError = 'Redis unavailable (ping timed out)';
                 } finally {
                     client.disconnect();
                 }
-            } catch {
+            } catch (err) {
                 checks.redisError = 'Redis unavailable';
+                // `ENOTFOUND` means the configured host does not resolve from
+                // this network (e.g. a Fly-private Upstash endpoint seen from
+                // Vercel) — that distinction is the whole diagnosis.
+                const code = (err as { code?: string })?.code;
+                if (code) checks.redisErrorCode = code;
             }
         }
         checks.redis = redisOk;

@@ -30,28 +30,65 @@ const PUBLIC_CACHE_ROUTES = [
     '/v1/product-faqs',
 ];
 
-function isCacheable(req: Request): boolean {
-    if (req.method !== 'GET') return false;
-    // Cache-poisoning guard: never cache a response computed for an
-    // authenticated context. Several allowlisted content routes run behind
-    // `optionalAuth`, so a Bearer token (or a staff/admin refresh session)
-    // must disable the cache entirely — otherwise an authenticated,
-    // unpublished response could be served to anonymous visitors.
-    if (req.headers.authorization) return false;
-    if (req.cookies?.refreshToken || req.cookies?.accessToken || req.cookies?.adminToken) return false;
+/** True when the request targets an allowlisted public route, authenticated or not. */
+function targetsPublicRoute(req: Request): boolean {
     const path = req.path;
     return PUBLIC_CACHE_ROUTES.some((route) => path === route || path.startsWith(`${route}/`));
 }
 
+/**
+ * Cache-poisoning guard: a response computed for an authenticated context must
+ * never be cached or be publicly cacheable. Several allowlisted content routes
+ * run behind `optionalAuth`, so a Bearer token (or a staff/admin refresh
+ * session) disables caching entirely — otherwise an authenticated,
+ * unpublished response could be served to anonymous visitors.
+ */
+function hasAuthContext(req: Request): boolean {
+    return Boolean(
+        req.headers.authorization ||
+        req.cookies?.refreshToken ||
+        req.cookies?.accessToken ||
+        req.cookies?.adminToken
+    );
+}
+
+function isCacheable(req: Request): boolean {
+    return req.method === 'GET' && !hasAuthContext(req) && targetsPublicRoute(req);
+}
+
+/**
+ * Platform note (Vercel Functions): the edge consumes `s-maxage` and rewrites
+ * the browser-facing header, and it injects `public, max-age=0,
+ * must-revalidate` when the origin sends no `Cache-Control` at all. So we must
+ * (a) send browser-visible `max-age` alongside `s-maxage`, and (b) send an
+ * explicit private header for authenticated responses — otherwise the injected
+ * default wrongly advertises them as publicly cacheable.
+ */
 function setCacheHeaders(res: Response) {
     if (TTL_SECONDS > 0) {
-        res.setHeader('Cache-Control', `public, s-maxage=${TTL_SECONDS}`);
+        res.setHeader(
+            'Cache-Control',
+            `public, max-age=${TTL_SECONDS}, s-maxage=${TTL_SECONDS}, stale-while-revalidate=${TTL_SECONDS}`
+        );
     }
+}
+
+/** Never publicly cacheable; overrides any platform-injected `public` default. */
+function setPrivateCacheHeaders(res: Response) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Vary', 'Authorization, Cookie');
 }
 
 export function publicJsonCache() {
     return async (req: Request, res: Response, next: NextFunction) => {
-        if (!isCacheable(req)) return next();
+        if (!targetsPublicRoute(req)) return next();
+
+        if (!isCacheable(req)) {
+            // Allowlisted route, but not an anonymous GET: make sure neither
+            // the origin, the edge, nor a browser treats it as shared cache.
+            if (hasAuthContext(req)) setPrivateCacheHeaders(res);
+            return next();
+        }
 
         setCacheHeaders(res);
         if (!ENABLED || TTL_SECONDS === 0) return next();

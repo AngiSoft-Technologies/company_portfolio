@@ -247,18 +247,26 @@ describe('HTTP security guards', () => {
     });
 
     describe('public JSON cache isolation (P0.4)', () => {
-        it('does not emit public cache headers for authenticated requests', async () => {
+        it('marks authenticated responses private and uncacheable', async () => {
             const request = (await import('supertest')).default;
             const res = await request(app)
                 .get('/v1/faqs')
                 .set('Authorization', 'Bearer some-admin-access-token');
-            expect(res.headers['cache-control']).toBeUndefined();
+            // The security property is "not publicly cacheable". Vercel
+            // injects `public, max-age=0, must-revalidate` when the origin
+            // sends no Cache-Control at all, so an explicit private header is
+            // required rather than relying on the header being absent.
+            const cacheControl = res.headers['cache-control'] || '';
+            expect(cacheControl).not.toMatch(/s-maxage/i);
+            expect(cacheControl === '' || /private|no-store/i.test(cacheControl)).toBe(true);
+            expect(res.headers.vary ?? '').toMatch(/Authorization/i);
         });
 
         it('still caches genuinely anonymous public reads', async () => {
             const request = (await import('supertest')).default;
             const res = await request(app).get('/v1/faqs');
             expect(res.headers['cache-control']).toMatch(/public/);
+            expect(res.headers['cache-control']).not.toMatch(/no-store/i);
         });
     });
 

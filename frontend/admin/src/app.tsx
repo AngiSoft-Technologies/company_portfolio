@@ -65,6 +65,11 @@ const RulesAdmin = lazy(() => import('@/features/communications/RulesAdmin'));
 const CommunicationContactsAdmin = lazy(() => import('@/features/communications/ContactsAdmin'));
 const CommunicationsSettings = lazy(() => import('@/features/communications/SettingsAdmin'));
 const WebhookInbox = lazy(() => import('@/features/communications/WebhookInbox'));
+const FinanceProviderWorkspaces = lazy(() => import('@/features/finance/FinanceProviderWorkspaces'));
+const CommunicationProviderWorkspaces = lazy(() => import('@/features/communications/ProviderWorkspaces'));
+const OrganizationAdmin = lazy(() => import('@/features/organization/OrganizationAdmin'));
+const WarehouseAdmin = lazy(() => import('@/features/warehouse/WarehouseAdmin'));
+const DocumentsAdmin = lazy(() => import('@/features/documents/DocumentsAdmin'));
 const OpportunitiesAdmin = lazy(() => import('@/features/sales/OpportunitiesAdmin'));
 const QuotesAdmin = lazy(() => import('@/features/sales/QuotesAdmin'));
 const InvoicesAdmin = lazy(() => import('@/features/sales/InvoicesAdmin'));
@@ -159,6 +164,7 @@ export default function App() {
         <Route path="finance-hub" element={<FinanceHub />} />
         <Route path="finance" element={<FinanceOverview />} />
         <Route path="finance/connections" element={<FinanceConnections />} />
+        <Route path="finance/providers" element={<FinanceProviderWorkspaces />} />
         <Route path="finance/accounts" element={<FinanceAccounts />} />
         <Route path="finance/transactions" element={<FinanceTransactions />} />
         <Route path="finance/payouts" element={<FinancePayouts />} />
@@ -178,6 +184,7 @@ export default function App() {
         <Route path="communications/rules" element={<RulesAdmin />} />
         <Route path="communications/contacts" element={<CommunicationContactsAdmin />} />
         <Route path="communications/settings" element={<CommunicationsSettings />} />
+        <Route path="communications/workspaces" element={<CommunicationProviderWorkspaces />} />
         <Route path="webhook-inbox" element={<WebhookInbox />} />
         <Route path="expenses" element={<ExpensesAdmin />} />
         <Route path="leave-requests" element={<LeaveRequestsAdmin />} />
@@ -194,6 +201,9 @@ export default function App() {
         <Route path="system" element={<SystemPanel />} />
         <Route path="security" element={<SecurityPanel />} />
         <Route path="audit-log" element={<AuditLogViewer />} />
+        <Route path="organization" element={<OrganizationAdmin />} />
+        <Route path="warehouse" element={<WarehouseAdmin />} />
+        <Route path="documents" element={<DocumentsAdmin />} />
         <Route path="uploads" element={<FileUploadManager />} />
       </Route>
       <Route path="/admin" element={<LegacyAdminRedirect />} />

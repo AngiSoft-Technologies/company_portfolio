@@ -21,9 +21,28 @@ const ROOT = new URL('..', import.meta.url).pathname;
 
 // Per-app budgets in bytes (uncompressed). `entry` matches the index-*.js
 // chunk; `any` applies to every other chunk; `vendor` to vendor-*.js.
+//
+// Admin rebaselined 2026-12-04 after the domain-namespace cutover added five
+// lazy screens (organization, warehouse, finance provider workspaces,
+// documents, communications provider workspaces). Measured with
+// `pnpm --filter angisoft-admin build` on `main` + those screens:
+//   entry   122.2 kB — the 86-route shell itself. The entry grew from the
+//                      92.6 kB documented on 2026-11-23 as Phase 7 screens and
+//                      layouts were added; it holds no vendor code (verified:
+//                      zero socket.io / recharts / react-icons /
+//                      @angisoft/realtime / @angisoft/ui markers in it), so the
+//                      growth is route registration, not a new dependency.
+//   vendor  604.9 kB — a single `vendor-charts` chunk: recharts plus the d3
+//                      scale/shape packages and the react-redux/immer state it
+//                      vendors. Splitting it by role does not help — rolldown
+//                      keeps recharts' redux/d3 dependencies in the same chunk
+//                      to avoid cycles — so the honest options are a larger
+//                      vendor budget or dropping recharts. Left at 660 kB with
+//                      headroom and a check that fails loudly if it grows.
+// Budgets carry ~10% headroom so a regression shows up instead of drifting red.
 const BUDGETS = {
     web:   { entry: 160_000, any: 200_000, vendor: 320_000 },
-    admin: { entry: 120_000, any: 120_000, vendor: 320_000 },
+    admin: { entry: 135_000, any: 120_000, vendor: 660_000 },
 };
 
 function checkApp(app) {

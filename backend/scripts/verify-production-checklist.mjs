@@ -82,16 +82,27 @@ async function main() {
   const authFaqs = await request('api /v1/faqs (Bearer token)', `${API}/v1/faqs`, {
     headers: { Authorization: 'Bearer x' },
   });
+  // Vercel Functions rewrite the browser-facing header (they consume `s-maxage`
+  // and inject `public, max-age=0, must-revalidate` when the origin sends
+  // none), so assert the platform-observable property rather than the exact
+  // origin header text: a public response must be marked public and must not
+  // be marked no-store.
+  const publicFaqsCache = publicFaqs.response?.headers.get('cache-control') || '';
   assert(
-    'public faqs response is cacheable',
+    'public faqs response is publicly cacheable',
     publicFaqs.response?.status === 200 &&
-      /s-maxage=/i.test(publicFaqs.response.headers.get('cache-control') || ''),
-    `status=${publicFaqs.response?.status} cache-control=${publicFaqs.response?.headers.get('cache-control') || 'none'} body=${publicFaqs.body.slice(0, 80)}`
+      /public/i.test(publicFaqsCache) &&
+      !/no-store/i.test(publicFaqsCache),
+    `status=${publicFaqs.response?.status} cache-control=${publicFaqsCache || 'none'} body=${publicFaqs.body.slice(0, 80)}`
   );
+  // An authenticated response must never be advertised as publicly cacheable.
+  const authFaqsCache = authFaqs.response?.headers.get('cache-control') || '';
+  const authNotPublic =
+    authFaqsCache === '' || (/private|no-store/i.test(authFaqsCache) && !/s-maxage/i.test(authFaqsCache));
   assert(
-    'authenticated faqs response is not cached',
-    !(authFaqs.response?.headers.get('cache-control') || ''),
-    `status=${authFaqs.response?.status} cache-control=${authFaqs.response?.headers.get('cache-control') || 'none'} body=${authFaqs.body.slice(0, 80)}`
+    'authenticated faqs response is not publicly cacheable',
+    authNotPublic,
+    `status=${authFaqs.response?.status} cache-control=${authFaqsCache || 'none'} body=${authFaqs.body.slice(0, 80)}`
   );
 
   const checks = results.filter((r) => typeof r.pass === 'boolean');

@@ -84,6 +84,7 @@ export const NAV_GROUPS: NavGroupSpec[] = [
       { to: '/finance/refunds-disputes', label: 'Refunds & Disputes', icon: LuUndo2, permission: 'finance.disputes.view' },
       { to: '/finance/accounts', label: 'Accounts', icon: LuLandmark, permission: 'finance.accounts.view' },
       { to: '/finance/connections', label: 'Connections', icon: LuPlug, permission: 'finance.connections.view' },
+      { to: '/finance/providers', label: 'Provider Workspaces', icon: LuPlug, permission: 'finance.connections.view' },
       { to: '/finance/reports', label: 'Finance Reports', icon: LuChartBar, permission: 'finance.reports.view' },
       { to: '/finance/settings', label: 'Finance Settings', icon: LuSettings, permission: 'finance.audit.view' },
     ],
@@ -103,6 +104,7 @@ export const NAV_GROUPS: NavGroupSpec[] = [
       { to: '/communications/rules', label: 'Routing Rules', icon: LuWorkflow, permission: 'communications.rules.manage' },
       { to: '/communications/contacts', label: 'Comms Contacts', icon: LuBookUser, permission: 'communications.accounts.view' },
       { to: '/communications/settings', label: 'Comms Settings', icon: LuSettings, permission: 'communications.accounts.view' },
+      { to: '/communications/workspaces', label: 'Provider Workspaces', icon: LuMessagesSquare, permission: 'communications.accounts.view' },
     ],
   },
   {
@@ -168,6 +170,9 @@ export const NAV_GROUPS: NavGroupSpec[] = [
       { to: '/security', label: 'Security & MFA', icon: LuShieldCheck, permission: 'administration.audit' },
       { to: '/audit-log', label: 'Audit Log', icon: LuScrollText, permission: 'administration.audit' },
       { to: '/webhook-inbox', label: 'Webhook Inbox', icon: LuWebhook, permission: 'administration.audit', superAdminOnly: true },
+      { to: '/organization', label: 'Organization', icon: LuBuilding2, permission: 'organization.manage' },
+      { to: '/warehouse', label: 'Warehouse', icon: LuBoxes, permission: 'analytics.executive_dashboard' },
+      { to: '/documents', label: 'Documents', icon: LuFileText, permission: 'documents.templates.view' },
     ],
   },
 ];
