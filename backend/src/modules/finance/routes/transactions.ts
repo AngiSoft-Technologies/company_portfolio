@@ -12,18 +12,20 @@ import { actor, allRows, route } from './helpers';
 const VIEW_ROLES = ['ADMIN', 'MANAGER', 'SUPER_ADMIN'];
 const EXPORT_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 
-function filterRows(rows: any[], req: any): any[] {
-  const provider = req.query.provider ? normalizeProvider(req.query.provider) : null;
-  const status = req.query.status ? String(req.query.status).toUpperCase() : null;
-  const type = req.query.type ? String(req.query.type).toUpperCase() : null;
-  const accountRef = req.query.accountRef ? String(req.query.accountRef) : null;
-  const customerRef = req.query.customerRef ? String(req.query.customerRef) : null;
-  const search = req.query.search ? String(req.query.search).toLowerCase() : null;
-  const startMs = req.query.periodStart ? tsMs(req.query.periodStart) : null;
-  const endMs = req.query.periodEnd ? tsMs(req.query.periodEnd) : null;
+function filterRows(rows: any[], q: any): any[] {
+  q = q || {};
+  const provider = q.provider ? normalizeProvider(q.provider) : null;
+  const status = q.status ? String(q.status).toUpperCase() : null;
+  const type = q.type ? String(q.type).toUpperCase() : null;
+  const accountRef = q.accountRef ? String(q.accountRef) : null;
+  const customerRef = q.customerRef ? String(q.customerRef) : null;
+  const search = q.search ? String(q.search).toLowerCase() : null;
+  const startMs = q.periodStart ? tsMs(q.periodStart) : null;
+  const endMs = q.periodEnd ? tsMs(q.periodEnd) : null;
 
-  return rows.filter((row) => {
-    if (provider && normalizeProvider(row.provider) !== provider) return false;
+  return (rows || []).filter((row: any) => {
+    if (!row || typeof row !== 'object') return false;
+    if (provider && normalizeProvider((row as any).provider) !== provider) return false;
     if (status && String(row.status || '').toUpperCase() !== status) return false;
     if (type && String(row.transactionType || '').toUpperCase() !== type) return false;
     if (accountRef && String(row.accountRef || '') !== accountRef) return false;

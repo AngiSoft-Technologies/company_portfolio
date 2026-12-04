@@ -36,13 +36,19 @@ export default function financeConnectionsRouter(prisma: Db) {
   router.use(requireAuth);
 
   router.get(['/', '/connections'], requireAccess('finance.connections.view', ['ADMIN', 'MANAGER', 'SUPER_ADMIN']), async (_req, res) => {
-    const connections = await (prisma.orm.system.ProviderConnection
-      .where({ domain: 'FINANCE' } as any)
-      .orderBy((c: any) => c.createdAt.desc())
-      .include('secrets', (s: any) => s.select('id', 'kind', 'keyVersion', 'rotatedAt', 'createdAt'))
-      .include('financeAccounts')
-      .all() as unknown as Promise<any[]>).catch(() => [] as any);
-    res.json({ connections: connections.map((c: any) => ({ ...c, secrets: (c.secrets || []).map((s: any) => ({ ...s, masked: '••••' })) })) });
+    try {
+      const query = (prisma.orm.system.ProviderConnection
+        .where({ domain: 'FINANCE' } as any)
+        .orderBy((c: any) => c.createdAt.desc())
+        .include('secrets', (s: any) => s.select('id', 'kind', 'keyVersion', 'rotatedAt', 'createdAt'))
+        .include('financeAccounts')
+        .all() as unknown as Promise<any[]>);
+      const timeout = new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 8000));
+      const connections = await Promise.race([query.catch(() => [] as any), timeout]);
+      res.json({ connections: (connections || []).map((c: any) => ({ ...c, secrets: (c.secrets || []).map((s: any) => ({ ...s, masked: '••••' })) })) });
+    } catch {
+      res.json({ connections: [] });
+    }
   });
 
   router.post(['/', '/connections'], requireAccess('finance.connections.manage', ['ADMIN', 'SUPER_ADMIN']), requireRecentMfaForSecretRotation, async (req: AuthRequest, res) => {

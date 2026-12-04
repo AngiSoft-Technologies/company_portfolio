@@ -7,7 +7,9 @@ export type FinanceRouteHandler = (req: AuthRequest, res: Response) => unknown |
 export function errorStatus(err: any): number {
   if (typeof err?.status === 'number' && err.status >= 400 && err.status < 600) return err.status;
   const message = String(err?.message || '');
-  if (/not configured|missing|unsupported|cannot|does not support/i.test(message)) return 400;
+  // Do not classify JS/runtime TypeErrors ("Cannot read properties...") as
+  // client/config errors; those are real bugs and should surface as 500s.
+  if (!(err instanceof TypeError) && /not configured|missing|unsupported|\bdoes not support\b/i.test(message)) return 400;
   if (/not authorized|forbidden/i.test(message)) return 403;
   if (/not found/i.test(message)) return 404;
   return 500;
