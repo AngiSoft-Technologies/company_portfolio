@@ -57,8 +57,8 @@ export default function warehouseRouter() {
            FROM warehouse."FactFinanceTransaction" f JOIN warehouse."DimDate" d ON d."dateKey"=f."dateKey"
            WHERE d."calendarDate" BETWEEN $1::date AND $2::date GROUP BY "currencyCode" ORDER BY "currencyCode"`, [from, to]),
         databaseRoutinePool.query(
-          `SELECT stage, status, count(*)::bigint AS opportunities, sum(coalesce("expectedAmount",0)) AS expected,
-             sum(coalesce("expectedAmount",0)*coalesce("probabilityPct",0)/100) AS weighted
+          `SELECT stage, status, count(*)::bigint AS opportunities, sum(coalesce(expected_amount,0)) AS expected,
+             sum(coalesce(weighted_amount,0)) AS weighted
            FROM analytics.vw_sales_pipeline_daily WHERE "calendarDate" BETWEEN $1::date AND $2::date GROUP BY stage,status ORDER BY stage`, [from, to]),
         databaseRoutinePool.query(
           `SELECT status, sum(project_count)::bigint AS projects, sum(at_risk_count)::bigint AS at_risk,

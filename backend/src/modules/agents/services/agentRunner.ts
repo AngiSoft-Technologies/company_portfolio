@@ -64,7 +64,8 @@ async function countWhere(prisma: Db, model: string, crit?: Record<string, unkno
     try {
         const q: any = ormModel(prisma, model);
         if (!q) return 0;
-        return crit ? await q.where(crit).count() : await q.count();
+        const base = crit ? q.where(crit) : q;
+        return (await base.aggregate((a: any) => ({ n: a.count() })))?.n ?? 0;
     } catch {
         return 0;
     }

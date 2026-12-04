@@ -56,6 +56,7 @@ export default function adminRouter(prisma: Db) {
 
     // Helper to check admin or staff role
     const requireAdminOrStaff = (req: AuthRequest, res: any, next: any) => {
+        if (req.user?.role === 'SUPER_ADMIN') return next();
         if (req.user?.role !== 'ADMIN' && req.user?.role !== 'MARKETING' && req.user?.role !== 'DEVELOPER') {
             return res.status(403).json({ error: 'Access denied' });
         }
@@ -82,7 +83,7 @@ export default function adminRouter(prisma: Db) {
             }
             const [rows, total] = await Promise.all([
                 query.orderBy((a: any) => a.createdAt.desc()).offset(skip).limit(take).all(),
-                countQuery.count(),
+                countQuery.aggregate((a: any) => ({ n: a.count() })).then((r: any) => r.n),
             ]);
             res.json({ logs: rows, total, page: Number(page), limit: take });
         } catch (err) {
